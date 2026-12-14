@@ -1,0 +1,393 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>oMPX on air</title>
+<style>
+:root {
+  --bg:#0c0f14; --card:#151a22; --ink:#e8ecf2; --muted:#8b95a7;
+  --line:#262d39; --ok:#2ea043; --warn:#d29922; --bad:#f85149;
+  --accent:#4c8dff; --grid:#263143;
+}
+* { box-sizing:border-box; }
+html, body {
+  margin:0; min-height:100%; background:var(--bg); color:var(--ink);
+  font-family:system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+body {
+  height:100vh; display:grid; grid-template-rows:auto 1fr auto;
+  padding:2.2vh 2.5vw; gap:2vh;
+}
+.top { display:flex; align-items:baseline; gap:2vw; }
+.station { font-size:4.2vh; font-weight:700; }
+.clock { margin-left:auto; font:600 5vh ui-monospace, Menlo, Consolas, monospace; }
+.date { color:var(--muted); font-size:2.2vh; }
+.mid {
+  display:grid; grid-template-columns:minmax(250px, 1.05fr) minmax(380px, 1.5fr);
+  gap:2vw; min-height:0;
+}
+.left-column {
+  display:grid; grid-template-rows:auto 1fr; gap:2vh; min-height:0;
+}
+.right-column {
+  display:grid; grid-template-rows:auto minmax(180px, 1fr) minmax(180px, 1fr);
+  gap:1.5vh; min-height:0;
+}
+.card {
+  background:var(--card); border:1px solid var(--line); border-radius:1.2vh;
+  padding:1.8vh 1.4vw; min-height:0;
+}
+.label {
+  color:var(--muted); font-size:1.8vh; text-transform:uppercase;
+  letter-spacing:.08em; margin-bottom:.8vh;
+}
+.onair { font-size:7vh; font-weight:800; line-height:1.05; }
+.onair.ok { color:var(--ok); }
+.onair.warn { color:var(--warn); }
+.onair.bad { color:var(--bad); }
+.sub { color:var(--muted); font-size:2.3vh; margin-top:.6vh; }
+.ps {
+  font:700 7.5vh ui-monospace, Menlo, Consolas, monospace;
+  letter-spacing:.12em; white-space:pre; margin:1vh 0;
+}
+.rt { font-size:3.2vh; line-height:1.25; min-height:8vh; }
+.meter {
+  display:grid; grid-template-columns:22% 1fr 18%; gap:1vw;
+  align-items:center; margin:1.1vh 0; font-size:2.1vh;
+}
+.bar {
+  height:2.2vh; background:#0a0d12; border:1px solid var(--line);
+  border-radius:1.1vh; overflow:hidden;
+}
+.bar i { display:block; height:100%; width:0; background:var(--accent); transition:width .4s; }
+.bar i.hot { background:var(--warn); }
+.bar i.over { background:var(--bad); }
+.val { text-align:right; font-variant-numeric:tabular-nums; }
+.foot { display:flex; gap:3vw; color:var(--muted); font-size:2vh; flex-wrap:wrap; }
+.foot b { color:var(--ink); font-weight:600; }
+
+.scope-card { display:flex; flex-direction:column; overflow:hidden; }
+.viz-head {
+  display:flex; align-items:center; gap:1rem; flex-wrap:wrap;
+  margin-bottom:.7vh;
+}
+.viz-head .label { margin:0; }
+.viz-status { margin-left:auto; color:var(--muted); font-size:1.7vh; }
+.viz-status.connected { color:var(--ok); }
+.viz-status.error { color:var(--bad); }
+input[type=number] { width:5.5em; }
+.viz-controls { display:flex; align-items:center; gap:.6rem; color:var(--muted); font-size:1.7vh; }
+select, button, input[type=number] {
+  background:#0a0d12; color:var(--ink); border:1px solid var(--line);
+  border-radius:.4rem; padding:.3rem .5rem; font:inherit;
+}
+/* The canvas is absolutely positioned inside its wrapper, so its pixel size never feeds back into the layout
+   (a canvas that sizes the card that sizes the canvas grows on every redraw). */
+.canvas-wrap {
+  position:relative; flex:1 1 0; min-height:120px;
+  background:#090c11; border:1px solid var(--line); border-radius:.5vh;
+}
+canvas { position:absolute; inset:0; width:100%; height:100%; display:block; }
+.viz-note { color:var(--muted); font-size:1.5vh; margin-top:.5vh; }
+#alarm {
+  position:fixed; inset:0; display:none; align-items:center; justify-content:center;
+  background:rgba(120,0,0,.88); font-size:6vh; font-weight:800;
+  text-align:center; padding:4vw; z-index:10;
+}
+@media (max-width:850px) {
+  body { padding:12px; gap:12px; height:auto; min-height:100vh; }
+  .top { align-items:center; flex-wrap:wrap; }
+  .station { font-size:28px; }
+  .clock { font-size:28px; }
+  .date { font-size:14px; }
+  .mid { grid-template-columns:1fr; }
+  .left-column { grid-template-rows:auto auto; }
+  .right-column { grid-template-rows:auto 220px 220px; }
+  .onair { font-size:42px; }
+  .ps { font-size:42px; }
+  .rt { font-size:20px; }
+  .label, .meter, .foot { font-size:14px; }
+  .sub { font-size:16px; }
+  .viz-status, .viz-controls, .viz-note { font-size:12px; }
+}
+#alerts { position:fixed; top:0; left:0; right:0; z-index:50; }
+#toneBanner, #feedBanner { background:#b42318; color:#fff; text-align:center; font-weight:700; font-size:2.4vh; padding:.8vh 1vw; letter-spacing:.05em; }
+#feedBanner { background:#9a6700; }
+#toneBanner[hidden], #feedBanner[hidden] { display:none; }
+/* interactive kiosk (mouse and keyboard through the KVM) */
+#kbar { position:fixed; top:0; right:0; z-index:45; display:flex; gap:1vw; align-items:center; padding:.8vh 1.2vw; background:rgba(13,17,23,.9); border-bottom-left-radius:1.2vh;
+        opacity:0; pointer-events:none; transition:opacity .25s; font-size:1.7vh; color:#8b95a7; }
+body.kactive #kbar { opacity:1; pointer-events:auto; }
+.kbtn { background:#1f2a3a; color:#e6edf3; border:1px solid #33425a; border-radius:.7vh; padding:.5vh 1vw; font-size:1.7vh; cursor:pointer; text-decoration:none; font-family:inherit; }
+.kbtn:hover { background:#2b3a52; } .kbtn.on { background:#9a6700; border-color:#d29922; }
+.scope-card.focus { position:fixed; inset:0; z-index:40; border-radius:0; background:#0d1117; padding:2vh 2vw; }
+.scope-card.focus .canvas-wrap { min-height:0; }
+</style>
+</head>
+<body>
+<div id="alerts"><div id="toneBanner" hidden></div><div id="feedBanner" hidden></div></div>
+<nav id="kbar" aria-label="Kiosk controls">
+  <span class="khint">Double-click a panel to enlarge · Space freezes · H peak hold · +/- timebase · Esc closes</span>
+  <a class="kbtn" href="/?from=kiosk">Control panel</a>
+</nav>
+<div class="top">
+  <div class="station" id="station">oMPX</div>
+  <div class="date" id="date"></div>
+  <div class="clock" id="clock"></div>
+</div>
+
+<div class="mid">
+  <div class="left-column">
+    <div class="card">
+      <div class="label">On air</div>
+      <div class="onair" id="onair">…</div>
+      <div class="sub" id="onairSub"></div>
+    </div>
+    <div class="card">
+      <div class="label">RDS</div>
+      <div class="ps" id="ps"></div>
+      <div class="rt" id="rt"></div>
+    </div>
+  </div>
+
+  <div class="right-column">
+    <div class="card">
+      <div class="label">Levels</div>
+      <div id="meters"></div>
+    </div>
+
+    <div class="card scope-card">
+      <div class="viz-head">
+        <div class="label">Composite scope</div>
+        <label class="viz-controls">
+          Timebase
+          <select id="scopeTime">
+            <option value="0.001">1 ms</option>
+            <option value="0.002">2 ms</option>
+            <option value="0.005" selected>5 ms</option>
+            <option value="0.01">10 ms</option>
+            <option value="0.02">20 ms</option>
+            <option value="0.05">50 ms</option>
+            <option value="0.1">100 ms</option>
+            <option value="0.2">200 ms</option>
+            <option value="0.5">500 ms</option>
+            <option value="1">1 s</option>
+            <option value="2">2 s</option>
+            <option value="5">5 s</option>
+            <option value="10">10 s</option>
+            <option value="15">15 s</option>
+          </select>
+        </label>
+        <button class="kbtn" id="scopeFreeze" title="Hold the display (space)">Freeze</button>
+        <button class="kbtn" id="scopeFocus" title="Fill the screen (double-click the panel; Esc to leave)">Enlarge</button>
+        <span class="viz-status" id="scopeStatus">Waiting for scope data</span>
+      </div>
+      <div class="canvas-wrap"><canvas id="scopeCanvas" aria-label="Outgoing composite signal oscilloscope"></canvas></div>
+      <div class="viz-note">Move the mouse over a trace for a readout. Read-only: it does not control the exciter feed.</div>
+    </div>
+
+    <div class="card scope-card">
+      <div class="viz-head">
+        <div class="label">Composite FFT</div>
+        <button class="kbtn" id="fftHold" title="Keep the highest level of each frequency (h)">Peak hold</button>
+        <label class="viz-controls" title="How fast the held peaks fall. 0 holds them until Clear.">Decay
+          <input id="fftDecay" type="number" min="0" max="200" step="0.25" value="0.75"> dB/s
+        </label>
+        <button class="kbtn" id="fftReset" title="Clear the held peaks">Clear</button>
+        <button class="kbtn" id="fftFocus" title="Fill the screen (double-click the panel; Esc to leave)">Enlarge</button>
+        <span class="viz-status" id="fftStatus">Waiting for scope data</span>
+      </div>
+      <div class="canvas-wrap"><canvas id="fftCanvas" aria-label="Outgoing composite signal FFT spectrum"></canvas></div>
+      <div class="viz-note" id="fftInfo">Frequency scale extends to the Nyquist limit of the supplied sample rate.</div>
+    </div>
+  </div>
+</div>
+
+<div class="foot" id="foot"></div>
+<div id="alarm"></div>
+
+<script src="/scope.js"></script>
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+
+function clock() {
+  const d = new Date();
+  $("clock").textContent = d.toLocaleTimeString([], {
+    hour:"2-digit", minute:"2-digit", second:"2-digit"
+  });
+  $("date").textContent = d.toLocaleDateString([], {
+    weekday:"long", year:"numeric", month:"long", day:"numeric"
+  });
+}
+setInterval(clock, 1000);
+clock();
+
+function meter(label, frac, text, cls) {
+  const d = document.createElement("div");
+  d.className = "meter";
+  const l = document.createElement("span");
+  l.textContent = label;
+  const b = document.createElement("div");
+  b.className = "bar";
+  const i = document.createElement("i");
+  i.style.width = Math.max(0, Math.min(1, frac)) * 100 + "%";
+  if (cls) i.className = cls;
+  b.append(i);
+  const v = document.createElement("span");
+  v.className = "val";
+  v.textContent = text;
+  d.append(l, b, v);
+  return d;
+}
+
+const f1 = v => (typeof v === "number" && Number.isFinite(v) ? v.toFixed(1) : "–");
+
+function foot(items) {
+  $("foot").replaceChildren(...items.map(([k, v]) => {
+    const s = document.createElement("span");
+    s.append(k + " ");
+    const b = document.createElement("b");
+    b.textContent = v;
+    s.append(b);
+    return s;
+  }));
+}
+
+function alarm(text) {
+  const a = $("alarm");
+  a.textContent = text;
+  a.style.display = text ? "flex" : "none";
+}
+
+function renderTone(t) {
+  const b = $("toneBanner"), on = !!(t && t.active);
+  b.hidden = !on;
+  if (on) {
+    const hz = v => Number(v).toFixed(Number(v) % 1 ? 2 : 0) + " Hz";
+    const what = t.wave === "sweep" ? "sweep " + hz(t.hz) + " to " + hz(t.hz2) + " (now " + Math.round(t.cur_hz) + " Hz)" : t.wave === "twotone" ? "two-tone " + hz(t.hz) + " + " + hz(t.hz2) : t.wave + " " + hz(t.hz);
+    b.textContent = "TEST TONE ON AIR: " + (t.mode === "audio" ? "audio " : "composite ") + what + ", " + Number(t.level_pct).toFixed(1) + " %";
+  }
+}
+function renderFeed(f) {
+  const b = $("feedBanner"), stopped = f && f.outputs ? f.outputs.filter(o => !o.running) : [];
+  b.hidden = !stopped.length;
+  if (stopped.length) b.textContent = "FEED STOPPED: " + stopped.map(o => o.name).join(" and ") + " (composite not being sent)";
+}
+function render(s) {
+  renderTone(s.testtone);
+  renderFeed(s.feed);
+  $("station").textContent = (s.station && s.station.ps) || "oMPX";
+  const prim = s.primary || {};
+  const held = s.mode && s.mode !== "auto";
+  const o = $("onair");
+
+  if (s.state !== "running") {
+    o.textContent = "Engine " + s.state;
+    o.className = "onair bad";
+  } else if (s.active_source === "primary") {
+    o.textContent = "Programme stream" + (held ? " (held)" : "");
+    o.className = "onair " + (prim.state === "playing" ? "ok" : "bad");
+  } else {
+    o.textContent = "Backup" + (held ? " (held)" : "");
+    o.className = "onair warn";
+  }
+
+  $("onairSub").textContent = s.active_source === "primary"
+    ? (prim.title || prim.source || "")
+    : ((s.backup && (s.backup.file || s.backup.source)) || "");
+
+  const rds = s.rds || {};
+  $("ps").textContent = rds.enabled === false ? "" : (rds.ps || "").padEnd(8, " ");
+  $("rt").textContent = rds.rt || "";
+
+  const m = $("meters");
+  m.replaceChildren();
+  const cp = s.composite_peak || 0;
+  m.append(meter("Composite", cp, (cp * 100).toFixed(1) + " %",
+    cp > .999 ? "over" : cp > .97 ? "hot" : ""));
+
+  const p = s.processing || {};
+  if (p.enabled) {
+    m.append(meter("AGC", (p.agc_gain_db + 12) / 24, f1(p.agc_gain_db) + " dB"));
+    (p.band_gr_db || []).forEach((g, i) => {
+      m.append(meter(["Bass", "Mid", "Treble", "Band 4", "Band 5"][i] + " GR",
+        g / 20, f1(g) + " dB"));
+    });
+    m.append(meter("Limiter", (p.limiter_gr_db || 0) / 10,
+      f1(p.limiter_gr_db) + " dB"));
+  }
+
+  if (prim.buffer_s !== undefined) {
+    m.append(meter("Stream buffer", prim.buffer_s / 6, f1(prim.buffer_s) + " s",
+      prim.buffer_s < 1.5 ? "hot" : ""));
+  }
+
+  const up = Math.floor(s.uptime_s || 0);
+  foot([
+    ["Up", Math.floor(up / 86400) + " d " +
+      Math.floor(up % 86400 / 3600) + " h " +
+      Math.floor(up % 3600 / 60) + " min"],
+    ["Switches", String(s.switches ?? 0)],
+    ["Output xruns", String(s.output_xruns ?? 0)],
+    ["Late blocks", String(s.late_blocks ?? 0)],
+    ["CPU", Math.round((s.dsp_load_avg || 0) * 100) + " %"],
+    ["", s.version || ""]
+  ]);
+
+  alarm(s.state === "stalled" || s.state === "failed"
+    ? "ENGINE " + s.state.toUpperCase() : "");
+}
+
+/* Status API */
+let fails = 0;
+async function tick() {
+  try {
+    const response = await fetch("/api/status", { credentials:"same-origin" });
+    if (response.status === 401 || response.status === 403) {
+      alarm("This page needs a login here: open / in the browser");
+    } else if (response.ok) {
+      render(await response.json());
+      fails = 0;
+    } else {
+      throw new Error("HTTP " + response.status);
+    }
+  } catch (e) {
+    if (++fails >= 5) alarm("oMPX ENGINE NOT RESPONDING");
+  }
+  setTimeout(tick, 1000);
+}
+tick();
+
+ompxScope.start();
+
+/* Interactive kiosk: the toolbar shows when the mouse moves and hides after 8 s; a panel enlarges on double-click; keys work too. */
+(function () {
+  let hideTimer = null;
+  const wake = () => { document.body.classList.add("kactive"); clearTimeout(hideTimer); hideTimer = setTimeout(() => document.body.classList.remove("kactive"), 8000); };
+  for (const ev of ["mousemove", "mousedown", "keydown", "touchstart"]) document.addEventListener(ev, wake, { passive: true });
+  const cards = [$("scopeCanvas").closest(".scope-card"), $("fftCanvas").closest(".scope-card")];
+  const setFocus = card => {
+    for (const c of cards) c.classList.toggle("focus", c === card);
+    ompxScope.redraw();
+  };
+  const toggle = card => setFocus(card.classList.contains("focus") ? null : card);
+  for (const c of cards) c.addEventListener("dblclick", e => { if (e.target.closest("select, button, a")) return; toggle(c); });
+  $("scopeFocus").addEventListener("click", () => toggle(cards[0]));
+  $("fftFocus").addEventListener("click", () => toggle(cards[1]));
+  document.addEventListener("keydown", e => {
+    if (e.target.closest && e.target.closest("select, input, textarea")) return;
+    if (e.key === "Escape") setFocus(null);
+    else if (e.key === " ") { e.preventDefault(); ompxScope.freeze(); }
+    else if (e.key === "h" || e.key === "H") ompxScope.hold();
+    else if (e.key === "+" || e.key === "=" || e.key === "-" || e.key === "_") {
+      const sel = $("scopeTime"), opts = [...sel.options].filter(o => !o.disabled);
+      const i = Math.max(0, Math.min(opts.length - 1, opts.findIndex(o => o.value === sel.value) + (e.key === "+" || e.key === "=" ? 1 : -1)));
+      sel.value = opts[i].value; sel.dispatchEvent(new Event("change"));
+    }
+  });
+})();
+</script>
+</body>
+</html>

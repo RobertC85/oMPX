@@ -1,0 +1,50 @@
+#!/bin/sh
+# Keeps ompxd running: starts it again whenever it exits, after a crash or a restart asked for from the web UI
+# (saving settings). Started by /etc/init.d/ompxd as user ompx; TERM stops ompxd and then this loop.
+#   ompxd-run [config]
+# Waits 1 s after a clean exit; after a failure 2, 4, 8 ... up to 30 s while it keeps failing within 30 s of starting.
+# Each restart is written to /var/log/ompx/supervisor.log.
+#
+# The exit-code contract with ompxd (do not change one side alone): 0 = stopped or a restart was asked for (web UI save,
+# POST /api/restart): start again after 1 s; 1 = failed: back off; 2 = usage/config error: back off and quote the first three
+# lines of `ompxd --check-config` in the log. The back-off counts only failures within 30 s of starting, so a daemon
+# that ran fine for an hour and then crashed restarts after 2 s, not after the long back-off.
+# Signals: TERM, INT and HUP all stop ompxd (TERM, up to 10 s, then KILL) and then this loop. Log reopening is a HUP to
+# ompxd itself, never to this script (the init script's reload targets --exec ompxd). The sleep is backgrounded and
+# waited on so a signal interrupts it at once. POSIX sh (dash): no bashisms.
+CONF=${1:-/etc/ompx/ompxd.conf}
+DAEMON=${OMPXD:-/opt/ompx/bin/ompxd}
+LOG=${OMPX_SUPERVISOR_LOG:-/var/log/ompx/supervisor.log}
+child=; stopping=
+say() { echo "$(date '+%Y-%m-%d %H:%M:%S') $*" >> "$LOG" 2>/dev/null; }
+stop() {
+    stopping=1
+    [ -n "$child" ] && kill -TERM "$child" 2>/dev/null
+    i=0; while [ -n "$child" ] && kill -0 "$child" 2>/dev/null && [ $i -lt 100 ]; do sleep 0.1; i=$((i + 1)); done
+    [ -n "$child" ] && kill -0 "$child" 2>/dev/null && { say "ompxd did not stop in 10 s; killing it"; kill -KILL "$child" 2>/dev/null; }
+    say "stopped"
+    exit 0
+}
+trap stop TERM INT HUP
+say "supervisor started (pid $$), config $CONF"
+fails=0
+while :; do
+    t0=$(date +%s)
+    "$DAEMON" -c "$CONF" & child=$!
+    wait "$child"; rc=$?
+    [ -n "$stopping" ] && stop
+    ran=$(( $(date +%s) - t0 )); child=
+    if [ $rc -eq 0 ]; then
+        delay=1; fails=0; why="ompxd ended (restart asked for)"
+    else
+        [ $ran -lt 30 ] && fails=$((fails + 1)) || fails=1
+        delay=1; i=0; while [ $i -lt $fails ] && [ $delay -lt 30 ]; do delay=$((delay * 2)); i=$((i + 1)); done
+        [ $delay -gt 30 ] && delay=30
+        why="ompxd exited with code $rc after $ran s"
+        [ $rc -eq 2 ] && why="$why (config error: $("$DAEMON" -c "$CONF" --check-config 2>&1 | head -n 3 | tr '\n' ' '))"
+    fi
+    say "$why; starting it again in $delay s"
+    sleep "$delay" &
+    wait $!
+    [ -n "$stopping" ] && stop
+done

@@ -1,0 +1,957 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>oMPX</title>
+<style>
+:root { --bg:#f4f5f7; --card:#fff; --ink:#1d2330; --muted:#5d6675; --line:#dde1e7; --accent:#1f6feb; --ok:#1a7f37; --warn:#b26b00; --bad:#c62828; }
+@media (prefers-color-scheme: dark) { :root { --bg:#12151b; --card:#1b2029; --ink:#e6e9ef; --muted:#9aa3b2; --line:#2c3340; --accent:#4c8dff; --ok:#3fb950; --warn:#d29922; --bad:#f85149; } }
+* { box-sizing: border-box; }
+body { margin:0; font:15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; background:var(--bg); color:var(--ink); }
+header { display:flex; align-items:center; gap:16px; padding:10px 20px; background:var(--card); border-bottom:1px solid var(--line); flex-wrap:wrap; }
+header h1 { font-size:18px; margin:0; }
+header .station { color:var(--muted); }
+nav { display:flex; gap:4px; margin-left:auto; flex-wrap:wrap; }
+nav button { border:0; background:none; color:var(--muted); padding:6px 12px; border-radius:6px; cursor:pointer; font:inherit; }
+nav button.on { background:var(--bg); color:var(--ink); font-weight:600; }
+main { max-width:1100px; margin:0 auto; padding:20px; }
+.grid { display:grid; grid-template-columns:repeat(auto-fit, minmax(320px, 1fr)); gap:16px; }
+.card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:16px; }
+.card h2 { font-size:14px; text-transform:uppercase; letter-spacing:.05em; color:var(--muted); margin:0 0 12px; }
+.big { font-size:24px; font-weight:600; }
+.pill { display:inline-block; padding:2px 10px; border-radius:99px; font-size:13px; font-weight:600; color:#fff; }
+.ok { background:var(--ok); } .warn { background:var(--warn); } .bad { background:var(--bad); } .idle { background:var(--muted); }
+table.kv { width:100%; border-collapse:collapse; }
+table.kv td { padding:3px 0; vertical-align:top; } table.kv td:first-child { color:var(--muted); width:42%; padding-right:8px; }
+.seg { display:inline-flex; border:1px solid var(--line); border-radius:8px; overflow:hidden; margin:6px 0 2px; }
+.seg button { border:0; background:var(--card); color:var(--ink); padding:6px 14px; cursor:pointer; font:inherit; border-right:1px solid var(--line); }
+.seg button:last-child { border-right:0; } .seg button.on { background:var(--accent); color:#fff; }
+.meter { display:grid; grid-template-columns:110px 1fr 64px; gap:8px; align-items:center; margin:5px 0; font-size:13px; }
+.bar { height:10px; background:var(--bg); border-radius:5px; overflow:hidden; border:1px solid var(--line); }
+.bar i { display:block; height:100%; background:var(--accent); width:0; transition:width .3s; }
+.bar i.hot { background:var(--warn); } .bar i.over { background:var(--bad); }
+.note { color:var(--muted); font-size:13px; margin:6px 0 0; }
+label { display:block; margin:12px 0 4px; font-weight:600; font-size:14px; }
+input[type=text], input[type=password], input[type=number], select, textarea { width:100%; padding:7px 9px; border:1px solid var(--line); border-radius:6px; background:var(--bg); color:var(--ink); font:inherit; }
+textarea { font:13px/1.4 ui-monospace, Menlo, Consolas, monospace; min-height:480px; }
+button.main { background:var(--accent); color:#fff; border:0; border-radius:6px; padding:8px 16px; font:inherit; font-weight:600; cursor:pointer; margin-top:14px; }
+button.plain { background:none; border:1px solid var(--line); color:var(--ink); border-radius:6px; padding:7px 14px; font:inherit; cursor:pointer; margin-top:14px; }
+pre.log { background:var(--bg); border:1px solid var(--line); border-radius:6px; padding:10px; overflow:auto; max-height:560px; font:12px/1.45 ui-monospace, Menlo, Consolas, monospace; white-space:pre-wrap; word-break:break-word; }
+.msg { margin-top:12px; padding:10px 12px; border-radius:6px; display:none; white-space:pre-wrap; }
+.msg.err { display:block; background:color-mix(in srgb, var(--bad) 15%, transparent); }
+.msg.good { display:block; background:color-mix(in srgb, var(--ok) 15%, transparent); }
+#login { max-width:360px; margin:12vh auto; }
+.viz-head { display:flex; align-items:center; gap:14px; flex-wrap:wrap; margin-bottom:8px; } .viz-head h2 { margin:0; }
+.viz-controls { display:flex; align-items:center; gap:8px; margin:0; font-weight:400; font-size:13px; color:var(--muted); } .viz-controls select { width:auto; }
+.viz-status { margin-left:auto; font-size:13px; color:var(--muted); } .viz-status.connected { color:var(--ok); } .viz-status.error { color:var(--bad); }
+.canvas-wrap { position:relative; height:280px; background:#090c11; border:1px solid var(--line); border-radius:6px; }
+.canvas-wrap canvas { position:absolute; inset:0; width:100%; height:100%; display:block; }
+#alerts { position:sticky; top:0; z-index:20; }
+#toneBanner, #feedBanner { background:#b42318; color:#fff; padding:10px 18px; font-size:15px; display:flex; gap:14px; align-items:center; flex-wrap:wrap; }
+#feedBanner { background:#9a6700; }
+#toneBanner button, #feedBanner button { background:#fff; color:#b42318; border:0; font-weight:700; }
+.feedrow { display:flex; gap:12px; align-items:center; padding:6px 0; border-bottom:1px solid var(--line); flex-wrap:wrap; } .feedrow .nm { flex:1; min-width:180px; font-weight:600; }
+.tonegrid { display:grid; grid-template-columns:repeat(auto-fit,minmax(200px,1fr)); gap:12px; align-items:end; }
+.bessel { background:var(--card2, rgba(127,127,127,.08)); border:1px solid var(--line); border-radius:6px; padding:12px; margin-top:12px; }
+.bessel table { border-collapse:collapse; margin-top:8px; font-size:13px; } .bessel td, .bessel th { padding:3px 12px 3px 0; text-align:left; font-weight:400; } .bessel th { color:var(--muted); }
+button.plain.on { background:#9a6700; border-color:#d29922; color:#fff; }
+.hidden { display:none !important; }
+body[data-role="operator"] .adminonly { display:none !important; }
+.userrow { display:flex; gap:8px; align-items:center; padding:5px 0; border-bottom:1px solid var(--line); } .userrow .nm { flex:1; font-weight:600; } .userrow .rl { color:var(--muted); font-size:13px; }
+.ver { color:var(--muted, #8b95a7); font:500 13px ui-monospace, Menlo, Consolas, monospace; margin-left:8px; font-weight:500; }
+.ps { font:600 26px/1.2 ui-monospace, Menlo, Consolas, monospace; letter-spacing:.08em; white-space:pre; }
+</style>
+</head>
+<body>
+<div id="login" class="card hidden">
+  <h2>oMPX <span class="ver" id="loginVer"></span></h2>
+  <div class="big" style="margin-bottom:8px">Log in</div>
+  <form id="loginForm">
+    <label for="user">User name</label>
+    <input id="user" type="text" autocomplete="username" value="admin" autocapitalize="none" spellcheck="false">
+    <label for="pw">Password</label>
+    <input id="pw" type="password" autocomplete="current-password" autofocus>
+    <button class="main" type="submit">Log in</button>
+  </form>
+  <div id="loginMsg" class="msg"></div>
+</div>
+
+<div id="app" class="hidden">
+<header>
+  <h1>oMPX</h1><span class="ver" id="hdrVer"></span><span class="ver" id="hdrUser"></span><a class="plain" id="kioskLink" href="/kiosk" style="margin-left:12px;font-size:13px">Kiosk display</a><span class="station" id="hdrStation"></span>
+  <nav id="tabs">
+    <button data-tab="status" class="on">Status</button>
+    <button data-tab="listen">Listen</button>
+    <button data-tab="scope">Scope</button>
+    <button data-tab="tones" class="adminonly">Tones</button>
+    <button data-tab="settings">Settings</button>
+    <button data-tab="config" class="adminonly">Config file</button>
+    <button data-tab="logs">Logs</button>
+    <button data-tab="account">Account</button>
+  </nav>
+</header>
+<div id="alerts">
+<div id="toneBanner" class="hidden" role="alert"><b>TEST TONE ON AIR</b> <span id="toneBannerText"></span> <button class="plain adminonly" id="toneBannerStop">Stop tone</button></div>
+<div id="feedBanner" class="hidden" role="alert"><b>FEED STOPPED</b> <span id="feedBannerText"></span> <button class="plain adminonly" id="feedBannerResume">Resume feed</button></div>
+</div>
+<main>
+  <!-- STATUS -->
+  <section id="tab-status">
+    <div class="grid">
+      <div class="card">
+        <h2>On air</h2>
+        <div><span id="engineState" class="pill idle">…</span> <span id="onAir" class="big"></span></div>
+        <p class="note" id="lastSwitch"></p>
+        <label>Main programme source</label>
+        <div class="seg" data-path="main"><button data-mode="auto">Automatic</button><button data-mode="primary">Hold primary</button><button data-mode="backup">Hold backup</button></div>
+        <p class="note">Automatic fails over to the backup and back by itself. Hold keeps that source on air whatever its health, until you go back to Automatic or ompxd restarts. Holding a primary that has no audio is dead air.</p>
+        <div id="svcSel"></div>
+      </div>
+      <div class="card" id="feedCard">
+        <h2>Exciter feed</h2>
+        <div id="feedList"></div>
+        <p class="note">Stopping an output stops only the composite sent to that exciter: pilot and RDS go with it, and the exciter is left unmodulated. The engine, this page, the scope, the listen feed and the other output keep running. After an engine restart every output is live again.</p>
+        <div id="feedMsg" class="msg"></div>
+      </div>
+      <div class="card">
+        <h2>RDS</h2>
+        <div class="ps" id="psNow"></div>
+        <p id="rtNow" style="margin:8px 0 4px"></p>
+        <table class="kv" id="rdsKv"></table>
+        <details id="rdsPrev" style="margin-top:10px"><summary style="cursor:pointer">Try the artist / title parsing</summary>
+          <p class="note">Type a now-playing text to see how it would be split, what RadioText it gives and where the RT+ tags would point. Empty fields use the rules in the config. Nothing is sent to the transmitter.</p>
+          <label for="rpText">Now-playing text</label><input id="rpText" type="text" placeholder="Daft Punk - One More Time" spellcheck="false">
+          <div class="tonegrid" style="margin-top:6px">
+            <div><label for="rpSep">Separator</label><input id="rpSep" type="text" placeholder="-" style="width:100%"></div>
+            <div><label for="rpOrder">Order</label><select id="rpOrder"><option value="">as configured</option><option value="artist_title">artist - title</option><option value="title_artist">title - artist</option></select></div>
+            <div><label for="rpRegex">Regex (named groups artist, title)</label><input id="rpRegex" type="text" spellcheck="false"></div>
+            <div><label for="rpNon">Non-music regex</label><input id="rpNon" type="text" spellcheck="false"></div>
+          </div>
+          <button class="plain" id="rpGo" style="margin-top:8px">Preview</button>
+          <table class="kv" id="rpOut"></table>
+          <p class="note" id="rpCfg"></p>
+        </details>
+      </div>
+      <div class="card">
+        <h2>Sources</h2>
+        <table class="kv" id="srcKv"></table>
+      </div>
+      <div class="card">
+        <h2>Processing and composite</h2>
+        <div id="meters"></div>
+        <table class="kv" id="engKv" style="margin-top:10px"></table>
+      </div>
+    </div>
+  </section>
+
+  <!-- TONES -->
+  <section id="tab-tones" class="hidden adminonly">
+    <div class="card">
+      <h2>Calibration tones</h2>
+      <div class="msg err" style="margin-bottom:12px"><b>A tone replaces the programme on air.</b> It fades in and out over 50 ms and stops by itself when its time is up. Warn your listeners, or use a dummy load or a test receiver. A tone at 100 % can over-deviate a transmitter that is not calibrated yet.</div>
+      <div class="tonegrid">
+        <div><label for="toneMode">Kind</label>
+          <select id="toneMode">
+            <option value="audio">Audio tone (through the stereo encoder, with pilot and RDS)</option>
+            <option value="composite">Composite tone (replaces the composite: no pilot, no RDS)</option>
+            <option value="bessel">Bessel null (composite sine at the null frequency)</option>
+          </select></div>
+        <div><label for="toneWave">Waveform</label>
+          <select id="toneWave"><option value="sine">Sine</option><option value="square">Square</option><option value="sweep">Sweep (log, repeating)</option><option value="twotone">Two-tone</option></select></div>
+        <div><label for="toneHz" id="toneHzLabel">Frequency (Hz)</label><input id="toneHz" type="number" step="any" min="1" value="1000"></div>
+        <div id="toneHz2Box" class="hidden"><label for="toneHz2" id="toneHz2Label">Second frequency (Hz)</label><input id="toneHz2" type="number" step="any" min="1" value="7000"></div>
+        <div id="toneRatioBox" class="hidden"><label for="toneRatio">Second tone amplitude / first</label><input id="toneRatio" type="number" step="any" min="0.05" max="20" value="0.25"></div>
+        <div id="toneSweepBox" class="hidden"><label for="toneSweepS">Seconds per sweep</label><input id="toneSweepS" type="number" min="1" max="600" value="10"></div>
+        <div><label for="toneLevel" id="toneLevelLabel">Level (% of 100 % audio modulation)</label><input id="toneLevel" type="number" step="any" min="0" max="100" value="10"></div>
+        <div id="toneChanBox"><label for="toneChan">Channel</label>
+          <select id="toneChan"><option value="both">Left and right</option><option value="left">Left only</option><option value="right">Right only</option></select></div>
+        <div><label for="toneSecs">Stops after (seconds)</label><input id="toneSecs" type="number" min="1" value="300"></div>
+      </div>
+      <div class="row" style="gap:6px;margin-top:8px;flex-wrap:wrap" id="tonePresets"></div>
+      <div class="bessel" id="toneAbout" style="margin-top:12px"></div>
+
+      <div class="bessel hidden" id="besselBox">
+        <b>Bessel carrier null</b>
+        <p class="note" style="margin:4px 0 8px">A sine of frequency f deviates the carrier by &Delta;f. The carrier line disappears when &Delta;f / f = 2.405 (first null), 5.520, 8.654, 11.792, 14.931. Set the tone below, then adjust the transmitter's input level (or <code>[output] gain_db</code>) until the carrier null shows on a spectrum analyser or modulation monitor: the deviation is then exactly &Delta;f.</p>
+        <div class="tonegrid">
+          <div><label for="besFs">Deviation at digital full scale (kHz)</label>
+            <select id="besFs"><option value="75">75 kHz (100 % modulation)</option><option value="50">50 kHz (100 % modulation, some regions)</option><option value="other">Other…</option></select>
+            <input id="besFsOther" type="number" step="any" min="1" value="75" class="hidden" style="margin-top:6px"></div>
+          <div><label for="besNull">Null</label>
+            <select id="besNull"><option value="0">1st (2.405)</option><option value="1">2nd (5.520)</option><option value="2">3rd (8.654)</option><option value="3">4th (11.792)</option><option value="4">5th (14.931)</option></select></div>
+        </div>
+        <div id="besResult" class="note" style="margin-top:8px"></div>
+        <table><thead><tr><th>Null</th><th>&beta;</th><th>f for 75 kHz</th><th>f for 50 kHz</th></tr></thead><tbody id="besTable"></tbody></table>
+      </div>
+
+      <div class="row" style="margin-top:14px;gap:12px;align-items:center;flex-wrap:wrap">
+        <button class="main" id="toneStart">Start tone on air</button>
+        <button class="plain" id="toneStop">Stop</button>
+        <span id="toneStatus" class="viz-status" style="margin-left:0"></span>
+      </div>
+      <div id="toneMsg" class="msg"></div>
+    </div>
+  </section>
+
+  <!-- SETTINGS -->
+  <!-- LISTEN -->
+  <section id="tab-listen" class="hidden">
+    <div class="card">
+      <h2>Listen</h2>
+      <div id="listenOff" class="msg hidden">The listen feed is off. An admin can turn it on in the Config tab: <code>[monitor] enabled=true</code> with the Icecast host, mount and source password, then restart the engine.</div>
+      <div id="listenBody">
+        <label for="listenSrc">What to hear</label>
+        <select id="listenSrc">
+          <option value="program">Program: after processing, as it modulates</option>
+          <option value="onair">On-air source, before processing</option>
+          <option value="primary">Primary input</option>
+          <option value="backup">Backup input</option>
+          <option value="test">Test tone (1 kHz; checks the way to this browser)</option>
+        </select>
+        <div class="row" style="margin-top:12px;gap:12px;align-items:center">
+          <button class="main" id="listenBtn">Listen</button>
+          <input type="range" id="listenVol" min="0" max="1" step="0.05" value="1" style="width:160px" aria-label="Volume">
+          <span class="viz-status" id="listenState" style="margin-left:0"></span>
+        </div>
+        <p class="note" id="listenFeed"></p>
+        <p class="note">The stream is encoded, sent to Icecast and relayed here, so it runs several seconds behind the air. Use it to check what is going out, not to time anything. Changing the source takes a few seconds to be heard.</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- SCOPE -->
+  <section id="tab-scope" class="hidden">
+    <div class="card">
+      <div class="viz-head"><h2>Composite scope</h2>
+        <label class="viz-controls">Timebase
+          <select id="scopeTime"><option value="0.001">1 ms</option><option value="0.002">2 ms</option><option value="0.005" selected>5 ms</option><option value="0.01">10 ms</option><option value="0.02">20 ms</option><option value="0.05">50 ms</option><option value="0.1">100 ms</option><option value="0.2">200 ms</option><option value="0.5">500 ms</option><option value="1">1 s</option><option value="2">2 s</option><option value="5">5 s</option><option value="10">10 s</option><option value="15">15 s</option></select>
+        </label>
+        <label class="viz-controls">Channel
+          <select id="scopeChannel"><option value="left">Left</option><option value="right">Right</option><option value="mix">Mix</option></select>
+        </label>
+        <button class="plain" id="scopeFreeze" title="Hold the display">Freeze</button>
+        <span class="viz-status" id="scopeStatus">Waiting for scope data</span></div>
+      <div class="canvas-wrap"><canvas id="scopeCanvas" aria-label="Composite oscilloscope"></canvas></div>
+    </div>
+    <div class="card" style="margin-top:16px">
+      <div class="viz-head"><h2>Composite FFT</h2>
+        <button class="plain" id="fftHold" title="Keep the highest level of each frequency">Peak hold</button>
+        <label class="viz-controls" title="How fast the held peaks fall. 0 holds them until Clear.">Decay
+          <input id="fftDecay" type="number" min="0" max="200" step="0.25" value="0.75" style="width:5.5em"> dB/s</label>
+        <button class="plain" id="fftReset" title="Clear the held peaks">Clear</button>
+        <span class="viz-status" id="fftStatus">Waiting for scope data</span></div>
+      <div class="canvas-wrap"><canvas id="fftCanvas" aria-label="Composite FFT spectrum"></canvas></div>
+      <p class="note" id="fftInfo"></p>
+    </div>
+    <p class="note">Read-only display of the composite captured by the scope bridge (see README, "Scope and FFT").</p>
+  </section>
+
+  <section id="tab-settings" class="hidden">
+    <div class="card">
+      <h2>Settings</h2>
+      <p class="note">The common settings. Saving checks the whole config first, keeps a copy of the old one and restarts the engine: <b>the transmitter carries an unmodulated carrier for a few seconds</b> while the stream reconnects.</p>
+      <label for="sPreset">Processing</label>
+      <select id="sPreset">
+        <option value="1">1 · gentle (the first air runs)</option>
+        <option value="2">2 · louder (+5 dB)</option>
+        <option value="3">3 · loudest (+7 dB)</option>
+        <option value="custom">custom (set in the config file)</option>
+      </select>
+      <label for="sPsText">Scrolling PS text</label>
+      <input id="sPsText" type="text" maxlength="128">
+      <p class="note">8 characters show at a time and scroll along this text. {ps} = the 8-character name below, {rt} = the song on air now ({ps} {rt} scrolls the station and the song).</p>
+      <label for="sPsMode">PS mode</label>
+      <select id="sPsMode"><option value="scroll">scroll</option><option value="words">words (whole words at a time)</option><option value="static">static (only the 8-character name)</option></select>
+      <label for="sPs">8-character PS name</label>
+      <input id="sPs" type="text" maxlength="8">
+      <label for="sRt">Default RadioText (when there is no song title)</label>
+      <input id="sRt" type="text" maxlength="64">
+      <label for="sUrl">Programme stream</label>
+      <input id="sUrl" type="text">
+      <label for="sPilot">Pilot level (%)</label>
+      <input id="sPilot" type="number" min="0" max="15" step="0.1">
+      <label for="sGain">Output trim (dB, 0 = full scale; the exciter's input knob sets the deviation)</label>
+      <input id="sGain" type="number" min="-60" max="0" step="0.5">
+      <button class="main" id="saveSettings">Save and restart</button>
+      <div id="settingsMsg" class="msg"></div>
+    </div>
+  </section>
+
+  <!-- CONFIG FILE -->
+  <section id="tab-config" class="hidden">
+    <div class="card">
+      <h2>Config file <span id="cfgDirty" class="pill warn hidden">unsaved changes</span></h2>
+      <p class="note" id="cfgPath"></p>
+      <p class="note" id="cfgActive"></p>
+      <textarea id="cfgText" spellcheck="false"></textarea>
+      <button class="main" id="saveCfg">Check, save and restart</button>
+      <button class="plain" id="reloadCfg">Discard changes and reload</button>
+      <div id="cfgMsg" class="msg"></div>
+    </div>
+    <div class="card" style="margin-top:16px">
+      <h2>Saved configurations</h2>
+      <p class="note">Named copies kept beside the active config. Loading one puts it in the editor above; it only goes on air when you press <b>Check, save and restart</b>. A saved configuration is checked before it is stored.</p>
+      <div id="cfgLib"></div>
+      <div class="row" style="gap:8px;align-items:end;flex-wrap:wrap;margin-top:12px">
+        <div><label for="cfgName">Save the editor's text as</label><input id="cfgName" type="text" placeholder="e.g. evening-processing" autocapitalize="none" spellcheck="false"></div>
+        <button class="main" id="cfgSaveAs">Save to library</button>
+      </div>
+      <div class="row" style="gap:8px;align-items:center;flex-wrap:wrap;margin-top:12px">
+        <button class="plain" id="cfgExport">Export the editor's text</button>
+        <label style="margin:0;display:flex;gap:6px;align-items:center"><input type="checkbox" id="cfgRedact" checked style="width:auto"> remove passwords</label>
+        <button class="plain" id="cfgImportBtn">Import a file into the editor…</button>
+        <input type="file" id="cfgImport" accept=".conf,.txt,text/plain" class="hidden">
+        <a class="plain" href="/api/diagnostics" download style="padding:6px 12px;border:1px solid var(--line);border-radius:6px;text-decoration:none;color:inherit">Download diagnostics for a bug report</a>
+      </div>
+      <div id="cfgLibMsg" class="msg"></div>
+    </div>
+  </section>
+
+  <!-- LOGS -->
+  <section id="tab-logs" class="hidden">
+    <div class="card">
+      <h2>Logs</h2>
+      <div class="seg" id="logSel"><button data-log="events" class="on">Events</button><button data-log="log">Engine log</button></div>
+      <button class="plain" id="reloadLog" style="margin-left:8px">Refresh</button>
+      <pre class="log" id="logText"></pre>
+    </div>
+  </section>
+
+  <!-- ACCOUNT -->
+  <section id="tab-account" class="hidden">
+    <div class="grid">
+      <div class="card">
+        <h2>Password</h2>
+        <label for="pwCur">Current password</label><input id="pwCur" type="password" autocomplete="current-password">
+        <label for="pwNew">New password (at least 8 characters)</label><input id="pwNew" type="password" autocomplete="new-password">
+        <label for="pwNew2">New password again</label><input id="pwNew2" type="password" autocomplete="new-password">
+        <button class="main" id="savePw">Change password</button>
+        <div id="pwMsg" class="msg"></div>
+      </div>
+      <div class="card adminonly" id="usersCard">
+        <h2>Users</h2>
+        <div id="userList"></div>
+        <label for="nuName">New user name</label><input id="nuName" type="text" autocomplete="off" autocapitalize="none" spellcheck="false">
+        <label for="nuPw">Password (at least 8 characters)</label><input id="nuPw" type="password" autocomplete="new-password">
+        <label for="nuRole">Role</label>
+        <select id="nuRole"><option value="operator">Operator: status, source switching, scope, logs</option><option value="admin">Admin: everything, including settings and users</option></select>
+        <button class="main" id="addUser">Add user</button>
+        <div id="userMsg" class="msg"></div>
+        <p class="note">The main <b>admin</b> uses the password above (or <code>ompxd --set-password</code> on the PowerEdge) and cannot be removed.</p>
+      </div>
+      <div class="card">
+        <h2>Engine</h2>
+        <table class="kv" id="aboutKv"></table>
+        <p id="donateNote" class="note hidden">oMPX is free, and nothing in it is locked behind a payment. If it is useful to your station and you would like to support its development, you can do so <a id="donateLink" target="_blank" rel="noopener noreferrer">here</a>. This is the only place it is mentioned.</p>
+        <button class="plain adminonly" id="restartBtn">Restart the engine</button>
+        <button class="plain" id="logoutBtn">Log out</button>
+        <div id="restartMsg" class="msg"></div>
+      </div>
+    </div>
+  </section>
+</main>
+</div>
+
+<script src="/scope.js"></script>
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const api = async (path, opts = {}) => {
+  const o = { credentials: "same-origin", ...opts };
+  if (o.method === "POST") o.headers = { "X-OMPX": "1", "Content-Type": o.ctype || "application/json", ...(o.headers || {}) };
+  const r = await fetch(path, o);
+  if (r.status === 401) { showLogin(); throw new Error("log in first"); }
+  return r;
+};
+const post = (path, obj) => api(path, { method: "POST", body: JSON.stringify(obj) });
+const show = (el, cls, text) => { el.className = "msg " + cls; el.textContent = text; };
+const fmt = (v, d = 1) => (v === undefined || v === null || v === "") ? "–" : (typeof v === "number" ? v.toFixed(d) : String(v));
+function kv(table, rows) {
+  table.replaceChildren(...rows.filter(r => r).map(([k, v]) => {
+    const tr = document.createElement("tr"); const a = document.createElement("td"); const b = document.createElement("td");
+    a.textContent = k; b.textContent = v; tr.append(a, b); return tr;
+  }));
+}
+function dur(s) { s = Math.floor(s || 0); const d = Math.floor(s / 86400), h = Math.floor(s % 86400 / 3600), m = Math.floor(s % 3600 / 60);
+  return (d ? d + " d " : "") + (d || h ? h + " h " : "") + m + " min"; }
+
+// ---------- opened from the kiosk display (through the KVM): hand the screen back after 10 minutes without input
+if (location.search.indexOf("from=kiosk") >= 0) {
+  let idle = null;
+  const back = async () => { try { await fetch("/api/logout", { method: "POST", headers: { "X-OMPX": "1" }, credentials: "same-origin" }); } catch (x) {} location.href = "/kiosk"; };
+  const reset = () => { clearTimeout(idle); idle = setTimeout(back, 10 * 60 * 1000); };
+  for (const ev of ["mousemove", "mousedown", "keydown", "touchstart", "scroll"]) document.addEventListener(ev, reset, { passive: true });
+  reset();
+}
+
+// ---------- login
+let me = { user: "admin", role: "admin" };
+function setMe(user, role) {
+  me = { user: user || "admin", role: role || "admin" };
+  document.body.dataset.role = me.role;                       // CSS hides .adminonly from operators
+  $("hdrUser").textContent = me.user + (me.role === "admin" ? "" : " (" + me.role + ")");
+}
+function showLogin() { $("app").classList.add("hidden"); $("login").classList.remove("hidden"); }
+function showApp() { $("login").classList.add("hidden"); $("app").classList.remove("hidden"); }
+$("loginForm").addEventListener("submit", async e => {
+  e.preventDefault();
+  const r = await fetch("/api/login", { method: "POST", credentials: "same-origin", headers: { "X-OMPX": "1", "Content-Type": "application/json" },
+                                         body: JSON.stringify({ username: $("user").value, password: $("pw").value }) });
+  const j = await r.json();
+  if (r.ok) { $("pw").value = ""; show($("loginMsg"), "", ""); try { localStorage.setItem("ompx_user", $("user").value); } catch (x) {} setMe(j.user, j.role); showApp(); tick(); }
+  else show($("loginMsg"), "err", j.error || "login failed");
+});
+(async () => {
+  const j = await (await fetch("/api/session", { credentials: "same-origin" })).json();
+  if (j.version) { $("loginVer").textContent = "v" + j.version; $("hdrVer").textContent = "v" + j.version; }
+  if (!j.password_set) show($("loginMsg"), "err", "No password is set yet. On the PowerEdge run:\nsudo /opt/ompx/bin/ompxd --set-password");
+  try { const u = localStorage.getItem("ompx_user"); if (u) $("user").value = u; } catch (x) {}
+  if (j.logged_in) { setMe(j.user, j.role); showApp(); tick(); } else showLogin();
+})();
+
+// ---------- tabs
+let tab = "status";
+$("tabs").addEventListener("click", e => {
+  const b = e.target.closest("button"); if (!b) return;
+  tab = b.dataset.tab;
+  for (const x of $("tabs").children) x.classList.toggle("on", x === b);
+  for (const s of document.querySelectorAll("main > section")) s.classList.toggle("hidden", s.id !== "tab-" + tab);
+  listenTab(tab === "listen");
+  if (tab === "scope") window.ompxScope.start(); else window.ompxScope.stop();
+  if (tab === "account" && me.role === "admin") loadUsers();
+  if (tab === "settings") loadSettings();
+  if (tab === "config") { if (cfgIsDirty()) loadConfigLib(); else loadConfig(); }   // coming back keeps unsaved edits
+  if (tab === "logs") loadLog();
+});
+
+// ---------- status
+let last = null;
+function meter(label, frac, text, cls) {
+  const d = document.createElement("div"); d.className = "meter";
+  const l = document.createElement("span"); l.textContent = label;
+  const bar = document.createElement("div"); bar.className = "bar"; const i = document.createElement("i");
+  i.style.width = Math.max(0, Math.min(1, frac)) * 100 + "%"; if (cls) i.className = cls; bar.append(i);
+  const t = document.createElement("span"); t.textContent = text; t.style.textAlign = "right";
+  d.append(l, bar, t); return d;
+}
+function segSet(seg, mode, enabled = true) {
+  for (const b of seg.querySelectorAll("button")) { b.classList.toggle("on", b.dataset.mode === mode); b.disabled = !enabled; }
+}
+function srcLine(name, o) {
+  if (!o) return null;
+  let v = o.source || "";
+  if (o.connection) v += " · " + o.connection;
+  if (o.buffer_s !== undefined) v += " · buffer " + fmt(o.buffer_s, 1) + " s";
+  if (o.level_dbfs !== undefined && o.level_dbfs > -150) v += " · " + fmt(o.level_dbfs, 0) + " dBFS";
+  if (o.file) v += " · " + o.file + " (" + o.file_index + "/" + o.files + ")";
+  if (o.last_error) v += " · last error: " + o.last_error;
+  return [name, v];
+}
+function render(s) {
+  last = s;
+  if (s.version) $("hdrVer").textContent = "v" + s.version;
+  renderTone(s.testtone);
+  renderFeed(s.feed);
+  if (s.donate_url !== undefined) { $("donateNote").classList.toggle("hidden", !s.donate_url); if (s.donate_url) $("donateLink").href = s.donate_url; }
+  $("hdrStation").textContent = (s.station && s.station.ps ? s.station.ps + " · " : "") + (s.hostname || "");
+  const st = $("engineState");
+  st.textContent = s.state; st.className = "pill " + (s.state === "running" ? "ok" : s.state === "starting" ? "warn" : "bad");
+  $("onAir").textContent = s.active_source ? (s.active_source === "primary" ? "Primary" : "Backup") + (s.mode && s.mode !== "auto" ? " (held)" : "") : "";
+  $("lastSwitch").textContent = s.last_switch ? "Last switch " + s.last_switch.replace("T", " ") + ": " + s.last_switch_reason : (s.last_switch_reason || "");
+  segSet(document.querySelector('.seg[data-path="main"]'), s.mode || "auto");
+  // services
+  const sv = $("svcSel"); sv.replaceChildren();
+  for (const n of ["sca", "dsca"]) {
+    const o = s[n]; if (!o || !o.enabled) continue;
+    const lab = document.createElement("label"); lab.textContent = n.toUpperCase() + " source: " + o.active_source + (o.mode !== "auto" ? " (held)" : "");
+    const seg = document.createElement("div"); seg.className = "seg"; seg.dataset.path = n;
+    for (const [m, t] of [["auto", "Automatic"], ["primary", "Hold primary"], ["backup", "Hold backup"]]) {
+      const b = document.createElement("button"); b.dataset.mode = m; b.textContent = t; seg.append(b);
+    }
+    segSet(seg, o.mode); sv.append(lab, seg);
+  }
+  // RDS
+  const r = s.rds || {};
+  $("psNow").textContent = r.enabled === false ? "RDS off" : (r.ps || "").padEnd(8, " ");
+  $("rtNow").textContent = r.rt || "";
+  kv($("rdsKv"), r.enabled === false ? [] : [
+    ["PS mode", (r.ps_mode || "") + (r.ps_text ? " · " + r.ps_text : "")],
+    ["RadioText from", (r.rt_origin || "") + (r.rt_source ? " (" + r.rt_source + ")" : "")],
+    s.station ? ["PI", s.station.pi] : null,
+    r.meta && (r.meta.artist || r.meta.title) ? ["Artist / title", (r.meta.artist || "?") + " / " + (r.meta.title || "?")] : null,
+    r.meta && r.meta.flags && r.meta.flags.length ? ["Metadata", r.meta.flags.map(metaFlag).join(", ")] : null,
+    r.rt_plus && r.rt_plus.enabled ? ["RT+", r.rt_plus.supported ? (r.rt_plus.tags || "waiting for a title") : "not in this libJMPX (see README)"] : null,
+  ]);
+  // sources
+  const rows = [srcLine("Primary", s.primary), srcLine("Backup", s.backup)];
+  if (s.primary && s.primary.title) rows.push(["Stream title", s.primary.title]);
+  if (s.primary && s.primary.reconnects !== undefined) rows.push(["Reconnects / underruns", s.primary.reconnects + " / " + s.primary.underruns]);
+  for (const n of ["sca", "dsca"]) if (s[n] && s[n].enabled) { rows.push(srcLine(n.toUpperCase() + " primary", s[n].primary)); rows.push(srcLine(n.toUpperCase() + " backup", s[n].backup)); }
+  kv($("srcKv"), rows);
+  // meters
+  const m = $("meters"); m.replaceChildren();
+  const cp = s.composite_peak || 0;
+  m.append(meter("Composite peak", cp, (cp * 100).toFixed(1) + " %", cp > 0.999 ? "over" : cp > 0.97 ? "hot" : ""));
+  const p = s.processing || {};
+  if (p.enabled) {
+    m.append(meter("AGC gain", (p.agc_gain_db + 12) / 24, fmt(p.agc_gain_db) + " dB"));
+    (p.band_gr_db || []).forEach((g, i) => m.append(meter("Band " + (i + 1) + " GR", g / 20, fmt(g) + " dB")));
+    m.append(meter("Limiter GR", (p.limiter_gr_db || 0) / 10, fmt(p.limiter_gr_db) + " dB"));
+    m.append(meter("Clipped", (p.clip_pct || 0) / 10, fmt(p.clip_pct, 2) + " %", p.clip_pct > 5 ? "hot" : ""));
+  }
+  kv($("engKv"), [
+    ["DSP load", fmt((s.dsp_load_avg || 0) * 100, 0) + " % (peak ever " + fmt((s.dsp_load_peak_ever || 0) * 100, 0) + " %)"],
+    ["Late blocks / output xruns", (s.late_blocks ?? "–") + " / " + (s.output_xruns ?? "–")],
+    ["Output", (s.output || "") + (s.output_gain_db ? " · trim " + s.output_gain_db + " dB" : "")],
+    ["Real-time scheduling", s.realtime_sched ? "yes" : "no"],
+  ]);
+  kv($("aboutKv"), [["Version", s.version], ["Up", dur(s.uptime_s)], ["Config", s.config_file], ["Host", s.hostname], ["PID", s.pid]]);
+}
+document.addEventListener("click", async e => {
+  const b = e.target.closest(".seg[data-path] button"); if (!b) return;
+  const path = b.parentElement.dataset.path, mode = b.dataset.mode;
+  if (mode === "primary" && path === "main" && last && last.primary && last.primary.state && last.primary.state !== "playing" &&
+      !confirm("The primary is not playing right now (" + last.primary.state + "). Holding it on air means dead air. Hold it anyway?")) return;
+  const r = await post("/api/source", { path, mode });
+  if (!r.ok) alert((await r.json()).error); else tick();
+});
+let timer = null;
+async function tick() {
+  clearTimeout(timer);
+  try { const r = await api("/api/status"); if (r.ok) render(await r.json()); }
+  catch (e) { const st = $("engineState"); st.textContent = "not responding"; st.className = "pill bad"; }
+  timer = setTimeout(tick, 1000);
+}
+
+// ---------- config text helpers (keep comments and order)
+function getKey(text, sec, key) {
+  let cur = "";
+  for (const raw of text.split("\n")) {
+    const l = raw.trim();
+    if (l.startsWith("[")) { cur = l.slice(1, l.indexOf("]")); continue; }
+    if (cur === sec && l.startsWith(key + "=")) return l.slice(key.length + 1);
+  }
+  return null;
+}
+function setKey(text, sec, key, val) {
+  const lines = text.split("\n"); let cur = "", secEnd = -1, done = false;
+  for (let i = 0; i < lines.length; i++) {
+    const l = lines[i].trim();
+    if (l.startsWith("[")) { if (cur === sec && !done) { secEnd = i; break; } cur = l.slice(1, l.indexOf("]")); continue; }
+    if (cur === sec && /^[a-z_0-9]+\s*=/.test(l) && l.split("=")[0].trim() === key) { lines[i] = key + "=" + val; done = true; }
+  }
+  if (done) return lines.join("\n");
+  if (cur === sec && secEnd < 0) secEnd = lines.length;
+  if (secEnd >= 0) { let at = secEnd; while (at > 0 && lines[at - 1].trim() === "") at--; lines.splice(at, 0, key + "=" + val); return lines.join("\n"); }
+  return text.replace(/\n*$/, "\n") + "\n[" + sec + "]\n" + key + "=" + val + "\n";
+}
+const PRESETS = {
+  1: { "processing/drive_db": "8", "band3/threshold_dbfs": "-34", "band3/ratio": "2.5", "band3/attack_ms": "5", "band3/release_ms": "150" },
+  2: { "processing/drive_db": "14", "band3/threshold_dbfs": "-40", "band3/ratio": "4", "band3/attack_ms": "2", "band3/release_ms": "80" },
+  3: { "processing/drive_db": "16", "band3/threshold_dbfs": "-40", "band3/ratio": "4", "band3/attack_ms": "2", "band3/release_ms": "80" },
+};
+function presetOf(text) {
+  for (const [n, p] of Object.entries(PRESETS))
+    if (Object.entries(p).every(([k, v]) => { const [s, key] = k.split("/"); const x = getKey(text, s, key); return x !== null && parseFloat(x) === parseFloat(v); })) return n;
+  return "custom";
+}
+let cfgText = "";
+async function fetchConfig() { const r = await api("/api/config"); cfgText = await r.text(); return cfgText; }
+async function saveConfig(text, msgEl) {
+  show(msgEl, "", "");
+  const r = await api("/api/config", { method: "POST", ctype: "text/plain", body: text });
+  const j = await r.json();
+  if (!r.ok) { show(msgEl, "err", "Not saved. The config has errors:\n" + (j.errors || [j.error]).join("\n")); return false; }
+  show(msgEl, "good", "Saved. The engine is restarting; the programme is back in a few seconds.");
+  setTimeout(tick, 4000); return true;
+}
+
+// ---------- settings
+async function loadSettings() {
+  const t = await fetchConfig();
+  $("sPreset").value = presetOf(t);
+  $("sPsText").value = getKey(t, "rds", "ps_text") ?? "";
+  $("sPsMode").value = getKey(t, "rds", "ps_mode") ?? "static";
+  $("sPs").value = getKey(t, "rds", "ps") ?? "";
+  $("sRt").value = getKey(t, "rds", "rt") ?? "";
+  $("sUrl").value = getKey(t, "primary", "url") ?? "";
+  const pl = getKey(t, "mpx", "pilot_level"); $("sPilot").value = pl === null ? 9 : +(parseFloat(pl) * 100).toFixed(2);
+  $("sGain").value = getKey(t, "output", "gain_db") ?? 0;
+}
+$("saveSettings").addEventListener("click", async () => {
+  let t = await fetchConfig();
+  const pr = $("sPreset").value;
+  if (PRESETS[pr]) for (const [k, v] of Object.entries(PRESETS[pr])) { const [s, key] = k.split("/"); t = setKey(t, s, key, v); }
+  t = setKey(t, "rds", "ps_text", $("sPsText").value.trim());
+  t = setKey(t, "rds", "ps_mode", $("sPsMode").value);
+  t = setKey(t, "rds", "ps", $("sPs").value.trim());
+  t = setKey(t, "rds", "rt", $("sRt").value.trim());
+  t = setKey(t, "primary", "url", $("sUrl").value.trim());
+  t = setKey(t, "mpx", "pilot_level", String(+(parseFloat($("sPilot").value) / 100).toFixed(4)));
+  t = setKey(t, "output", "gain_db", String(parseFloat($("sGain").value)));
+  if (t === cfgText) { show($("settingsMsg"), "good", "Nothing changed."); return; }
+  if (!confirm("Save and restart the engine? The carrier goes unmodulated for a few seconds.")) return;
+  await saveConfig(t, $("settingsMsg"));
+});
+
+// ---------- config file
+async function loadConfig() { cfgLoaded = await fetchConfig(); $("cfgText").value = cfgLoaded; $("cfgPath").textContent = last ? last.config_file : ""; show($("cfgMsg"), "", ""); cfgDirtyUpdate(); loadConfigLib(); }
+$("reloadCfg").addEventListener("click", loadConfig);
+$("saveCfg").addEventListener("click", async () => {
+  if (!confirm("Check, save and restart the engine? The carrier goes unmodulated for a few seconds.")) return;
+  if (await saveConfig($("cfgText").value, $("cfgMsg"))) { cfgLoaded = $("cfgText").value; cfgDirtyUpdate(); }
+});
+
+// ---------- logs
+let logWhich = "events";
+$("logSel").addEventListener("click", e => {
+  const b = e.target.closest("button"); if (!b) return; logWhich = b.dataset.log;
+  for (const x of $("logSel").children) x.classList.toggle("on", x === b); loadLog();
+});
+$("reloadLog").addEventListener("click", () => loadLog());
+async function loadLog() {
+  const r = await api("/api/" + logWhich + "?lines=300"); const t = await r.text();
+  let lines = t.split("\n").filter(l => l.trim());
+  if (logWhich === "events") lines = lines.map(l => {   // "2026-12-09 00:41:08  failover  from=primary to=backup reason=…"
+    try {
+      const j = JSON.parse(l); const time = (j.time || "").replace("T", " ").slice(0, 19), ev = j.event || "";
+      delete j.time; delete j.event;
+      return time + "  " + ev.padEnd(16) + "  " + Object.entries(j).map(([k, v]) => k + "=" + (typeof v === "object" ? JSON.stringify(v) : v)).join("  ");
+    } catch (e) { return l; }
+  });
+  $("logText").textContent = lines.reverse().join("\n");   // newest first
+}
+
+// ---------- account
+$("savePw").addEventListener("click", async () => {
+  if ($("pwNew").value !== $("pwNew2").value) { show($("pwMsg"), "err", "The two new passwords differ."); return; }
+  const r = await post("/api/password", { current: $("pwCur").value, new: $("pwNew").value }); const j = await r.json();
+  if (r.ok) { show($("pwMsg"), "good", "Password changed. Log in again."); setTimeout(showLogin, 1500); }
+  else show($("pwMsg"), "err", j.error);
+  $("pwCur").value = $("pwNew").value = $("pwNew2").value = "";
+});
+
+// ---------- users (admins only; the server refuses anyone else)
+async function loadUsers() {
+  const r = await fetch("/api/users", { credentials: "same-origin" }); if (!r.ok) return;
+  const list = (await r.json()).users, box = $("userList"); box.textContent = "";
+  for (const u of list) {
+    const row = document.createElement("div"); row.className = "userrow";
+    const nm = document.createElement("span"); nm.className = "nm"; nm.textContent = u.name + (u.name === me.user ? " (you)" : "");
+    const rl = document.createElement("span"); rl.className = "rl"; rl.textContent = u.role;
+    row.append(nm, rl);
+    if (!u.primary) {
+      const mk = (label, fn) => { const b = document.createElement("button"); b.className = "plain"; b.textContent = label; b.addEventListener("click", fn); row.append(b); };
+      mk(u.role === "admin" ? "Make operator" : "Make admin", () => userAction({ action: "role", name: u.name, role: u.role === "admin" ? "operator" : "admin" }));
+      mk("Set password", () => { const pw = prompt("New password for " + u.name + " (at least 8 characters):"); if (pw) userAction({ action: "password", name: u.name, password: pw }); });
+      mk("Delete", () => { if (confirm("Delete " + u.name + "? They are logged out at once.")) userAction({ action: "delete", name: u.name }); });
+    }
+    box.append(row);
+  }
+}
+async function userAction(body) {
+  const r = await post("/api/users", body); const j = await r.json();
+  if (r.ok) { show($("userMsg"), "good", "Done."); loadUsers(); } else show($("userMsg"), "err", j.error);
+  return r.ok;
+}
+$("addUser").addEventListener("click", async () => {
+  if (await userAction({ action: "add", name: $("nuName").value, password: $("nuPw").value, role: $("nuRole").value })) $("nuName").value = $("nuPw").value = "";
+});
+
+// ---------- listen (the [monitor] feed through /listen.mp3)
+let listenAudio = null, listenInfo = null, listenTimer = null;
+function listenStop(msg) {
+  if (listenAudio) { listenAudio.pause(); listenAudio.removeAttribute("src"); listenAudio.load(); listenAudio = null; }   // closing the request frees the relay
+  $("listenBtn").textContent = "Listen";
+  $("listenState").textContent = msg || "";
+}
+function listenStart() {
+  if (!listenInfo || !listenInfo.listen_url) return;
+  listenStop();
+  const a = listenAudio = new Audio();
+  a.volume = Number($("listenVol").value);
+  a.addEventListener("playing", () => { if (a === listenAudio) $("listenState").textContent = "Playing"; });
+  a.addEventListener("waiting", () => { if (a === listenAudio) $("listenState").textContent = "Buffering…"; });
+  a.addEventListener("error", async () => {
+    if (a !== listenAudio) return;
+    await listenPoll();
+    const why = listenInfo && listenInfo.state !== "live" ? "The feed is " + listenInfo.state + (listenInfo.error ? ": " + listenInfo.error : "") : "The stream stopped";
+    listenStop(why);
+  });
+  a.src = listenInfo.listen_url + (listenInfo.listen_url.indexOf("?") < 0 ? "?" : "&") + "t=" + Date.now();   // never reuse a cached live stream
+  $("listenBtn").textContent = "Stop";
+  $("listenState").textContent = "Connecting…";
+  a.play().catch(() => {});
+}
+async function listenPoll() {
+  try {
+    const r = await fetch("/api/monitor", { credentials: "same-origin" }); if (!r.ok) return;
+    listenInfo = await r.json();
+  } catch (x) { return; }
+  $("listenOff").classList.toggle("hidden", !!listenInfo.enabled);
+  $("listenBody").classList.toggle("hidden", !listenInfo.enabled);
+  if (!listenInfo.enabled) return;
+  if (document.activeElement !== $("listenSrc")) $("listenSrc").value = listenInfo.source;
+  $("listenFeed").textContent = "Feed to Icecast: " + listenInfo.state + (listenInfo.error ? " (" + listenInfo.error + ")" : "") +
+    " · level at the feed: " + (listenInfo.level_dbfs <= -100 ? "SILENT (no audio from this source)" : listenInfo.level_dbfs.toFixed(1) + " dBFS") +
+    " · " + listenInfo.codec.toUpperCase() + " " + listenInfo.kbps + " kb/s" + (listenInfo.dropped_s > 0 ? " · dropped " + listenInfo.dropped_s + " s of audio" : "");
+}
+$("listenBtn").addEventListener("click", () => listenAudio ? listenStop() : listenStart());
+$("listenVol").addEventListener("input", () => { if (listenAudio) listenAudio.volume = Number($("listenVol").value); });
+$("listenSrc").addEventListener("change", async () => {
+  const r = await post("/api/monitor", { source: $("listenSrc").value });
+  if (!r.ok) { const j = await r.json(); $("listenState").textContent = j.error; }
+  listenPoll();
+});
+function listenTab(on) {
+  if (listenTimer) { clearInterval(listenTimer); listenTimer = null; }
+  if (on) { listenPoll(); listenTimer = setInterval(listenPoll, 3000); }
+  else listenStop();                         // leaving the tab stops the stream
+}
+
+// ---------- calibration tones (admins only; the server refuses anyone else)
+const BESSEL = [2.404825557695773, 5.520078110286311, 8.653727912911012, 11.791534439014281, 14.930917708487785];
+let toneMax = 900, toneLastMode = "";
+function toneFsKhz() { return $("besFs").value === "other" ? Number($("besFsOther").value) : Number($("besFs").value); }
+function besselUpdate() {
+  $("besFsOther").classList.toggle("hidden", $("besFs").value !== "other");
+  const fs = toneFsKhz(), lvl = Number($("toneLevel").value) / 100, k = Number($("besNull").value), b = BESSEL[k];
+  const dev = fs * lvl, hz = dev / b * 1000;
+  $("besResult").textContent = "Tone: " + hz.toFixed(1) + " Hz at " + (lvl * 100).toFixed(1) + " % of full scale. The carrier nulls when the transmitter's peak deviation is " + dev.toFixed(2) + " kHz (" + b.toFixed(3) + " x " + (hz / 1000).toFixed(3) + " kHz).";
+  $("besTable").textContent = "";
+  BESSEL.forEach((v, i) => { const tr = document.createElement("tr"); for (const t of [String(i + 1), v.toFixed(3), (75 / v).toFixed(3) + " kHz", (50 / v).toFixed(3) + " kHz"]) { const td = document.createElement("td"); td.textContent = t; tr.append(td); } $("besTable").append(tr); });
+  return hz;
+}
+const TONE_ABOUT = {   // what each test is for, what it cannot tell you, what to expect, what you need
+  "audio/sine": ["Checks level and the response of the audio path at one frequency, and sets the reference level.",
+                 "It goes in after the processor, so it does not exercise the processor, and the level is a share of 100 % audio modulation in the encoder, not a measured deviation.",
+                 "One line at the chosen frequency on the scope and FFT. A modulation monitor shows about the level you set, times the audio share of the deviation.",
+                 "A modulation monitor or calibrated receiver; an audio analyser on the receiver's output. Use a dummy load or test receiver."],
+  "audio/square": ["Shows bandwidth limits, ringing, overshoot and tilt in the audio path.",
+                   "It is a low-level diagnostic. It is not a measure of 'full power', and a square wave has a much higher peak-to-average ratio than programme: keep the level low and the transmitter's input limits in mind.",
+                   "The edges should be crisp with a little overshoot. Visible ringing, rounding or sag on the flat tops points to filtering, clipping or a coupling problem.",
+                   "An oscilloscope on the receiver's or the exciter's demodulated output, or a modulation monitor with a scope output."],
+  "audio/sweep": ["Finds broad frequency-response problems: roll-off, humps and notches across the audio band.",
+                  "A slow log sweep gives a coarse picture; a receiver's own de-emphasis and filtering are part of what you see. It does not measure phase or distortion.",
+                  "A steady line on the analyser as the tone moves across the band; a flat response keeps its height. The 'Now' frequency in the banner tells you where the sweep is.",
+                  "An audio analyser or a scope on the receiver output, ideally with peak hold."],
+  "audio/twotone": ["Looks for intermodulation distortion in the chain. SMPTE: 60 Hz + 7 kHz at 4:1. CCIF/ITU difference-tone: 14 kHz + 15 kHz at 1:1.",
+                    "The two tones are scaled so their sum peaks at the level you set. Products from the receiver and the analyser add to what the transmitter makes.",
+                    "Only the two lines are present. Extra lines (sum and difference products, or sidebands around 7 kHz for SMPTE) are distortion.",
+                    "An audio analyser with an IMD function, or an FFT with good resolution, on the receiver output."],
+  "composite/sine": ["Sets the transmitter's input level against digital full scale, with a pure composite tone (no pilot, no RDS) at any frequency up to 90 kHz.",
+                     "It replaces the whole composite, so stereo receivers lose the pilot and drop to mono while it runs. The level is a share of digital full scale composite; the deviation it gives depends on the transmitter's calibration.",
+                     "A single line at the chosen frequency at that share of full scale on the scope and FFT. A deviation meter shows the peak deviation for that tone.",
+                     "A modulation monitor or deviation meter; for the null, a spectrum analyser on the RF output through a suitable attenuator."],
+  "composite/square": ["Shows the bandwidth of the whole composite path, including the exciter's input filtering.",
+                       "At low frequencies only: the harmonics of a high-frequency square wave are cut off by the 192 kHz sample rate and the exciter's own filters. Not a measure of power; keep the level low.",
+                       "A square wave on the exciter's composite input with the rise and overshoot of its input stage.",
+                       "An oscilloscope on the exciter's composite input (through a suitable probe) or a modulation monitor with a scope output."],
+  "composite/sweep": ["Shows the response of the composite path from 1 Hz up to about 90 kHz, including the exciter's input and the sub-carrier region.",
+                      "The sweep covers the pilot and RDS frequencies with a tone, so receivers may react. A coarse picture only.",
+                      "A flat line height across 0 to 53 kHz is good; roll-off above 53 kHz is usual.",
+                      "A deviation meter or spectrum analyser with peak hold."],
+  "composite/twotone": ["Looks for intermodulation in the composite path, for example tones in the stereo sub-band.",
+                        "Both tones replace the composite. The scale is for the sum to peak at the level.",
+                        "Two lines only; additional lines are intermodulation.",
+                        "A spectrum analyser on the RF output, or an FFT on a receiver's composite output."],
+  "bessel/sine": ["Calibrates the transmitter's deviation against digital full scale using the Bessel carrier null: the carrier vanishes when peak deviation / tone frequency = 2.405 (1st null), 5.520, 8.654, 11.792 or 14.931.",
+                  "It needs a spectrum analyser or a receiver with a reliable carrier-level indication. The accuracy is that of your frequency and level setting. The tone replaces the whole composite while it runs.",
+                  "As you raise or lower the transmitter's input level (or [output] gain_db), the carrier line on the analyser dips to nothing at the null. The deviation is then exactly the one shown below.",
+                  "A spectrum analyser (or modulation analyser) on the RF output through an attenuator, a dummy load or test receiver, and the exciter manufacturer's procedure."],
+};
+let toneLastKey = "";
+function toneKey() { const m = $("toneMode").value; return m === "bessel" ? "bessel/sine" : (m + "/" + $("toneWave").value); }
+function toneModeChanged() {
+  const m = $("toneMode").value, bes = m === "bessel", audio = m === "audio";
+  if (bes) $("toneWave").value = "sine";
+  const w = $("toneWave").value, sweep = w === "sweep", two = w === "twotone";
+  $("besselBox").classList.toggle("hidden", !bes);
+  $("toneChanBox").classList.toggle("hidden", !audio);
+  $("toneLevelLabel").textContent = audio ? "Level (% of 100 % audio modulation)" : "Level (% of digital full scale composite)";
+  $("toneWave").disabled = bes;
+  $("toneHz").readOnly = bes;
+  $("toneHz2Box").classList.toggle("hidden", !(sweep || two));
+  $("toneRatioBox").classList.toggle("hidden", !two);
+  $("toneSweepBox").classList.toggle("hidden", !sweep);
+  $("toneHzLabel").textContent = sweep ? "Sweep from (Hz)" : two ? "First frequency (Hz)" : "Frequency (Hz)";
+  $("toneHz2Label").textContent = sweep ? "Sweep to (Hz)" : "Second frequency (Hz)";
+  const presets = [];                                       // [label, set()]
+  const setP = (hz, hz2, ratio) => () => { $("toneHz").value = hz; if (hz2) $("toneHz2").value = hz2; if (ratio) $("toneRatio").value = ratio; };
+  if (!bes && !sweep && !two) for (const f of audio ? [400, 1000, 5000, 10000, 15000] : [1000, 10000, 19000, 38000, 57000]) presets.push([f >= 1000 ? f / 1000 + " kHz" : f + " Hz", setP(f)]);
+  if (sweep) presets.push(audio ? ["20 Hz to 15 kHz", setP(20, 15000)] : ["20 Hz to 90 kHz", setP(20, 90000)], ["100 Hz to 15 kHz", setP(100, 15000)]);
+  if (two) presets.push(audio ? ["SMPTE 60 Hz + 7 kHz (4:1)", setP(60, 7000, 0.25)] : ["SMPTE 60 Hz + 7 kHz (4:1)", setP(60, 7000, 0.25)], ["CCIF 14 + 15 kHz (1:1)", setP(14000, 15000, 1)]);
+  $("tonePresets").textContent = "";
+  for (const [label, fn] of presets) { const b = document.createElement("button"); b.className = "plain"; b.textContent = label; b.addEventListener("click", fn); $("tonePresets").append(b); }
+  const key = toneKey();
+  if (key !== toneLastKey) {
+    $("toneLevel").value = bes ? 25 : 10;                   // conservative starting levels; raise them on purpose
+    if (sweep) setP(20, audio ? 15000 : 90000)(); else if (two) setP(60, 7000, 0.25)();
+    toneLastKey = key;
+  }
+  if (bes) $("toneHz").value = besselUpdate().toFixed(2);
+  const ab = TONE_ABOUT[key] || ["", "", "", ""];
+  $("toneAbout").textContent = "";
+  [["Purpose", ab[0]], ["Limits", ab[1]], ["What to expect", ab[2]], ["You will need", ab[3]]].forEach(([h, t]) => {
+    const p = document.createElement("div"); p.style.margin = "3px 0"; const b = document.createElement("b"); b.textContent = h + ": "; p.append(b, document.createTextNode(t)); $("toneAbout").append(p); });
+}
+function toneBody() {
+  const m = $("toneMode").value;
+  return { mode: m === "audio" ? "audio" : "composite", wave: $("toneWave").value, hz: Number($("toneHz").value), hz2: Number($("toneHz2").value),
+           ratio: Number($("toneRatio").value), sweep_s: Number($("toneSweepS").value),
+           level_pct: Number($("toneLevel").value), channel: $("toneChan").value, seconds: Number($("toneSecs").value) };
+}
+function toneDescribe(t) {
+  const hz = v => Number(v).toFixed(Number(v) % 1 ? 2 : 0) + " Hz";
+  if (t.wave === "sweep") return "sweep " + hz(t.hz) + " to " + hz(t.hz2) + " every " + t.sweep_s + " s (now " + Math.round(t.cur_hz) + " Hz)";
+  if (t.wave === "twotone") return "two-tone " + hz(t.hz) + " + " + hz(t.hz2) + " (" + (1 / t.ratio).toFixed(2).replace(/\.?0+$/, "") + ":1)";
+  return t.wave + " " + hz(t.hz);
+}
+function fmtRemain(s) { s = Math.max(0, Math.round(s)); return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0"); }
+function renderTone(t) {
+  const on = !!(t && t.active);
+  $("toneBanner").classList.toggle("hidden", !on);
+  if (t && t.max_s) toneMax = t.max_s;
+  const txt = on ? (t.mode === "audio" ? "audio " : "composite ") + toneDescribe(t) + ", " + Number(t.level_pct).toFixed(1) + " %" +
+      (t.mode === "audio" ? ", " + t.channel : "") + ". Stops in " + fmtRemain(t.remaining_s) : "";
+  $("toneBannerText").textContent = txt;
+  $("toneStatus").textContent = on ? "ON AIR: " + txt : "No tone running";
+  $("toneStatus").className = "viz-status" + (on ? " error" : "");
+}
+async function tonePost(body) {
+  const r = await post("/api/testtone", body); const j = await r.json();
+  if (r.ok) { show($("toneMsg"), "", ""); renderTone(j); } else show($("toneMsg"), "err", j.error);
+  return r.ok;
+}
+$("toneMode").addEventListener("change", toneModeChanged);
+$("toneWave").addEventListener("change", toneModeChanged);
+for (const id of ["besFs", "besFsOther", "besNull", "toneLevel"]) $(id).addEventListener("input", () => { if ($("toneMode").value === "bessel") $("toneHz").value = besselUpdate().toFixed(2); });
+$("toneStart").addEventListener("click", () => {
+  const b = toneBody();
+  if (!confirm("This puts a " + b.wave + " test signal (" + b.hz + (b.wave === "sweep" || b.wave === "twotone" ? " and " + b.hz2 : "") + " Hz) at " + b.level_pct + " % ON AIR now, replacing the programme, for " + b.seconds + " s.\n\nFollow your exciter's input limits and your station procedure. Continue?")) return;
+  tonePost(b);
+});
+$("toneStop").addEventListener("click", () => tonePost({ mode: "off" }));
+$("toneBannerStop").addEventListener("click", () => tonePost({ mode: "off" }));
+toneModeChanged();
+
+// ---------- exciter feed stop / resume
+function renderFeed(f) {
+  if (!f || !f.outputs) return;
+  const stopped = f.outputs.filter(o => !o.running);
+  $("feedBanner").classList.toggle("hidden", !stopped.length);
+  $("feedBannerText").textContent = stopped.length ? stopped.map(o => o.name).join(" and ") + ": the composite is not being sent to the exciter" : "";
+  const box = $("feedList"); box.textContent = "";
+  for (const o of f.outputs) {
+    const row = document.createElement("div"); row.className = "feedrow";
+    const nm = document.createElement("span"); nm.className = "nm"; nm.textContent = o.name;
+    const st = document.createElement("span"); st.className = "pill " + (o.running ? "ok" : "bad"); st.textContent = o.running ? "LIVE" : "STOPPED" + (o.since ? " since " + o.since.replace("T", " ").replace("Z", " UTC") : "");
+    const b = document.createElement("button"); b.className = (o.running ? "plain" : "main") + " adminonly"; b.textContent = o.running ? "Stop feed" : "Resume feed";
+    b.addEventListener("click", () => feedAction(o, !o.running));
+    row.append(nm, st, b); box.append(row);
+  }
+}
+async function feedAction(o, run) {
+  if (!run && !confirm("Stop the composite feed to: " + o.name + "?\n\nThe exciter will no longer receive the composite (no audio, pilot or RDS) until you resume. Other outputs are not affected.")) return;
+  const r = await post("/api/feed", { output: o.id, action: run ? "resume" : "stop" }); const j = await r.json();
+  if (r.ok) { show($("feedMsg"), "", ""); renderFeed(j); } else show($("feedMsg"), "err", j.error);
+}
+$("feedBannerResume").addEventListener("click", async () => {
+  const r = await fetch("/api/feed", { credentials: "same-origin" }); if (!r.ok) return;
+  for (const o of (await r.json()).outputs) if (!o.running) await feedAction(o, true);
+});
+
+// ---------- saved configurations, import/export, unsaved changes
+let cfgLoaded = "";
+function cfgIsDirty() { return $("cfgText").value !== cfgLoaded; }
+function cfgDirtyUpdate() {
+  const d = cfgIsDirty();
+  $("cfgDirty").classList.toggle("hidden", !d);
+  const tabBtn = document.querySelector('#tabs button[data-tab="config"]');
+  if (tabBtn) tabBtn.textContent = "Config" + (d ? " •" : "");
+}
+$("cfgText").addEventListener("input", cfgDirtyUpdate);
+window.addEventListener("beforeunload", e => { if (cfgIsDirty()) { e.preventDefault(); e.returnValue = ""; } });
+const sameText = (a, b) => a.replace(/\r\n/g, "\n").trim() === b.replace(/\r\n/g, "\n").trim();
+
+async function loadConfigLib() {
+  const r = await fetch("/api/configs", { credentials: "same-origin" }); if (!r.ok) return;
+  const j = await r.json(), box = $("cfgLib"); box.textContent = "";
+  const act = j.entries.find(e => e.active);
+  $("cfgActive").textContent = "Active: " + j.active_path + ", changed " + j.active_modified + (act ? ". It matches the saved configuration '" + act.name + "'." : j.entries.length ? ". It matches none of the saved configurations." : ".");
+  if (!j.entries.length) { const p = document.createElement("p"); p.className = "note"; p.textContent = "No saved configurations yet."; box.append(p); }
+  for (const e of j.entries) {
+    const row = document.createElement("div"); row.className = "feedrow";
+    const nm = document.createElement("span"); nm.className = "nm"; nm.textContent = e.name;
+    const info = document.createElement("span"); info.className = "rl"; info.style.color = "var(--muted)"; info.textContent = e.modified + " · " + e.bytes + " bytes";
+    row.append(nm); if (e.active) { const b = document.createElement("span"); b.className = "pill ok"; b.textContent = "ACTIVE"; row.append(b); }
+    row.append(info);
+    const mk = (label, fn) => { const b = document.createElement("button"); b.className = "plain"; b.textContent = label; b.addEventListener("click", fn); row.append(b); };
+    mk("Load into editor", async () => {
+      if (cfgIsDirty() && !confirm("The editor has unsaved changes. Replace them?")) return;
+      const t = await (await fetch("/api/configs/" + encodeURIComponent(e.name), { credentials: "same-origin" })).text();
+      $("cfgText").value = t; cfgDirtyUpdate(); show($("cfgMsg"), "good", "Loaded '" + e.name + "' into the editor. It is not active until you press Check, save and restart.");
+    });
+    mk("Duplicate…", async () => {
+      const n = prompt("Name for the copy of '" + e.name + "':", e.name + "-copy"); if (!n) return;
+      libAction({ action: "duplicate", from: e.name, name: n });
+    });
+    mk("Export", async () => downloadText(e.name + ".conf", await (await fetch("/api/configs/" + encodeURIComponent(e.name), { credentials: "same-origin" })).text()));
+    mk("Delete", () => { if (confirm("Delete the saved configuration '" + e.name + "'?")) libAction({ action: "delete", name: e.name }); });
+    box.append(row);
+  }
+}
+async function libAction(body) {
+  const r = await post("/api/configs", body); const j = await r.json();
+  if (r.ok) { show($("cfgLibMsg"), "good", "Done."); loadConfigLib(); }
+  else show($("cfgLibMsg"), "err", j.errors ? j.errors.join("\n") : j.error);
+  return r.ok;
+}
+function downloadText(name, text) {
+  const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([text], { type: "text/plain" })); a.download = name;
+  document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+}
+const redact = t => t.split("\n").map(l => { const i = l.indexOf("="); const k = i > 0 ? l.slice(0, i).trim().toLowerCase() : "";
+  return i > 0 && !l.trim().startsWith("#") && ((k.includes("password") && !k.endsWith("_file")) || k.includes("secret") || k.includes("token")) && l.slice(i + 1).trim() ? l.slice(0, i + 1) + "<removed>" : l; }).join("\n");
+$("cfgSaveAs").addEventListener("click", async () => { if (await libAction({ action: "save", name: $("cfgName").value.trim(), text: $("cfgText").value })) $("cfgName").value = ""; });
+$("cfgExport").addEventListener("click", () => downloadText("ompxd-" + new Date().toISOString().slice(0, 10) + ".conf", $("cfgRedact").checked ? redact($("cfgText").value) : $("cfgText").value));
+$("cfgImportBtn").addEventListener("click", () => $("cfgImport").click());
+$("cfgImport").addEventListener("change", async () => {
+  const f = $("cfgImport").files[0]; if (!f) return;
+  if (cfgIsDirty() && !confirm("The editor has unsaved changes. Replace them with the imported file?")) { $("cfgImport").value = ""; return; }
+  $("cfgText").value = await f.text(); $("cfgImport").value = ""; cfgDirtyUpdate();
+  show($("cfgMsg"), "good", "Imported '" + f.name + "' into the editor. Nothing has been saved: check it, then press Check, save and restart (or Save to library).");
+});
+
+// ---------- artist/title parsing preview
+const META_FLAGS = { empty: "empty text", missing_artist: "artist missing", missing_title: "title missing", no_separator: "no separator found", regex_no_match: "regex did not match",
+  bad_characters: "unreadable characters", non_music: "non-music (default text shown)", too_long: "too long for RadioText (cut at 64)", stale: "stale (unchanged for a long time)" };
+const metaFlag = f => META_FLAGS[f] || f;
+$("rpGo").addEventListener("click", async () => {
+  const body = { text: $("rpText").value };
+  if ($("rpSep").value.trim()) body.separator = $("rpSep").value;
+  if ($("rpOrder").value) body.order = $("rpOrder").value;
+  if ($("rpRegex").value) body.regex = $("rpRegex").value;
+  if ($("rpNon").value) body.non_music = $("rpNon").value;
+  const r = await post("/api/rdspreview", body), j = await r.json();
+  if (!r.ok) { kv($("rpOut"), [["Error", j.error]]); $("rpCfg").textContent = ""; return; }
+  kv($("rpOut"), [["Artist", j.artist || "(none)"], ["Title", j.title || "(none)"], ["RadioText sent", j.rt + "  (" + j.rt.length + " characters)"],
+    ["Problems", j.flags.length ? j.flags.map(metaFlag).join(", ") : "none"],
+    ["RT+ tags", j.rt_plus.length ? j.rt_plus.map(t => t.type + " " + t.start + "+" + t.length + " = '" + t.text + "'").join(" · ") : "none"]]);
+  const dbl = t => t.replace(/\\/g, "\\\\");
+  const lines = [];
+  if (body.regex) lines.push("parse_regex=" + dbl(body.regex));
+  if (body.non_music) lines.push("non_music_regex=" + dbl(body.non_music));
+  if (body.separator) lines.push("parse_separator=" + body.separator.trim());
+  if (body.order) lines.push("parse_order=" + body.order);
+  $("rpCfg").textContent = lines.length ? "To keep these rules, put this in [rds] of the config (backslashes are written twice there): " + lines.join("   ") : "";
+});
+$("logoutBtn").addEventListener("click", async () => { await post("/api/logout", {}); showLogin(); });
+$("restartBtn").addEventListener("click", async () => {
+  if (!confirm("Restart the engine? The carrier goes unmodulated for a few seconds.")) return;
+  await post("/api/restart", {}); show($("restartMsg"), "good", "Restarting…"); setTimeout(tick, 4000);
+});
+</script>
+</body>
+</html>

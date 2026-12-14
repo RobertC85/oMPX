@@ -1,0 +1,181 @@
+diff --git a/libJMPX/rds.cpp b/libJMPX/rds.cpp
+index 27b5919..884338e 100644
+--- a/libJMPX/rds.cpp
++++ b/libJMPX/rds.cpp
+@@ -324,6 +324,7 @@ RDS::RDS(QObject *parent) : RDSDifferentialBiPhaseSymbolGenerator(parent)
+     grp0Awantedbandwidthusage=-1;
+     grp2Awantedbandwidthusage=-1;
+     grp5Awantedbandwidthusage=-1;
++    rtplus_enabled=false;rtplus_have_tags=false;grp3Atxsum=0;grp11Atxsum=0;
+ 
+     //default rates. no 5a groups
+     //grp0Awantedbandwidthusage 80%
+@@ -364,6 +365,8 @@ void RDS::reset()
+     grp0Atxsum=0;
+     grp2Atxsum=0;
+     grp5Atxsum=0;
++    grp3Atxsum=0;
++    grp11Atxsum=0;
+     RDSDifferentialBiPhaseSymbolGenerator::reset();
+ }
+ 
+@@ -428,6 +431,11 @@ void RDS::wantmoregroups_slot()
+         if((grp0Atxsum/txtrunccnt)<grp0Awantedbandwidthusage)selection=SEL_0AGroup;
+         if((grp2Atxsum/txtrunccnt)<grp2Awantedbandwidthusage)selection=SEL_2AGroup;
+         if((grp5Atxsum/txtrunccnt)<grp5Awantedbandwidthusage)selection=SEL_5AGroup;
++        if(rtplus_enabled)//RT+: a little 3A (announcement) and 11A (tags), only when there are tags to send
++        {
++            if((grp3Atxsum/txtrunccnt)<0.03)selection=SEL_3AGroup;
++            if(rtplus_have_tags&&(grp11Atxsum/txtrunccnt)<0.10)selection=SEL_11AGroup;
++        }
+ 
+         switch(selection)
+         {
+@@ -443,6 +451,14 @@ void RDS::wantmoregroups_slot()
+             if(!havemorebits(grp5A.bits())){grp5A.rewind();return;}
+             grp5Atxsum+=1.0;
+             break;
++        case SEL_3AGroup:
++            if(!havemorebits(grp3A.bits()))return;
++            grp3Atxsum+=1.0;
++            break;
++        case SEL_11AGroup:
++            if(!havemorebits(grp11A.bits()))return;
++            grp11Atxsum+=1.0;
++            break;
+         default:
+             qDebug()<<"No group selected for txing";
+             return;
+@@ -453,6 +469,8 @@ void RDS::wantmoregroups_slot()
+             grp0Atxsum/=2.0;
+             grp2Atxsum/=2.0;
+             grp5Atxsum/=2.0;
++            grp3Atxsum/=2.0;
++            grp11Atxsum/=2.0;
+             txtrunccnt/=2.0;
+         }
+ 
+diff --git a/libJMPX/rds.h b/libJMPX/rds.h
+index 3e24d08..84592fb 100644
+--- a/libJMPX/rds.h
++++ b/libJMPX/rds.h
+@@ -375,6 +375,68 @@ private:
+ };
+ 
+ //Linkish or Appish layer?
++//RT+ (RadioText Plus, application id 0x4BD7). Added by oMPX. Group 3A announces the application and says which group type
++//carries it (11A); group 11A carries up to two tags (content type, start, length) that point into the RadioText.
++//Layout as decoded by redsea (parseRadioTextPlus): B[4]=item toggle B[3]=item running B[2:0]=ct1 high bits,
++//C[15:13]=ct1 low bits C[12:7]=start1 C[6:1]=length1-1 C[0]=ct2 top bit, D[15:11]=ct2 low bits D[10:5]=start2 D[4:0]=length2-1.
++#define JMPX_HAS_RTPLUS 1
++class RDS3AGroup : public RDSGroup
++{
++public:
++    RDS3AGroup(){pi=0x9000;tp=false;pty=0;oda_group_code=22;/*11A*/message=0;aid=0x4BD7;}
++    QByteArray &bits()
++    {
++        setBlock(pi,RDSGroup::Block_A);
++        quint16 blk=0x3000;
++        if(tp)blk|=0x0400;
++        blk|=(((quint16)pty)<<5);
++        blk|=(((quint16)oda_group_code)&0x001F);
++        setBlock(blk,RDSGroup::Block_B);
++        setBlock(message,RDSGroup::Block_C);
++        setBlock(aid,RDSGroup::Block_D);
++        return data_chunk;
++    }
++    bool tp;
++    quint8 pty;
++    quint16 pi;
++    quint8 oda_group_code;//group type that carries the application: 11A = (11<<1)|0
++    quint16 message;//RT+: bit 12 = CB flag, bits 11-8 = SCB, bits 7-0 = template number
++    quint16 aid;
++};
++class RDS11AGroup : public RDSGroup
++{
++public:
++    RDS11AGroup(){pi=0x9000;tp=false;pty=0;toggle=false;running=false;ct1=0;s1=0;l1=1;ct2=0;s2=0;l2=1;}
++    //call once when a new item (song) starts; the item toggle bit flips each time
++    void set_tags(bool _running,int _ct1,int _s1,int _l1,int _ct2,int _s2,int _l2)
++    {
++        running=_running;
++        ct1=_ct1&0x3F;s1=_s1&0x3F;l1=qBound(1,_l1,64);
++        ct2=_ct2&0x3F;s2=_s2&0x3F;l2=qBound(1,_l2,32);
++        toggle=!toggle;
++    }
++    QByteArray &bits()
++    {
++        setBlock(pi,RDSGroup::Block_A);
++        quint16 blk=0xB000;
++        if(tp)blk|=0x0400;
++        blk|=(((quint16)pty)<<5);
++        if(toggle)blk|=0x0010;
++        if(running)blk|=0x0008;
++        blk|=((quint16)((ct1>>3)&0x07));
++        setBlock(blk,RDSGroup::Block_B);
++        blk=(quint16)(((ct1&0x07)<<13)|((s1&0x3F)<<7)|(((l1-1)&0x3F)<<1)|((ct2>>5)&0x01));
++        setBlock(blk,RDSGroup::Block_C);
++        blk=(quint16)(((ct2&0x1F)<<11)|((s2&0x3F)<<5)|((l2-1)&0x1F));
++        setBlock(blk,RDSGroup::Block_D);
++        return data_chunk;
++    }
++    bool tp;
++    quint8 pty;
++    quint16 pi;
++    bool toggle,running;
++    int ct1,s1,l1,ct2,s2,l2;
++};
+ class RDS5AGroup : public RDSGroup
+ {
+ public:
+@@ -539,17 +601,17 @@ public:
+     bool get_rt_enable(){if(grp2Awantedbandwidthusage>0)return true;return false;}
+     bool get_5a_enable(){if(grp5Awantedbandwidthusage>0)return true;return false;}
+ 
+-    void set_pi(quint16 pi){grp0A.pi=pi;grp2A.pi=pi;grp4A.pi=pi;grp5A.pi=pi;}
++    void set_pi(quint16 pi){grp0A.pi=pi;grp2A.pi=pi;grp4A.pi=pi;grp5A.pi=pi;grp3A.pi=pi;grp11A.pi=pi;}
+     void set_ps(QString ps){grp0A.set_ps(ps);}
+     void set_rt(QString rt){grp2A.set_rt(rt);}
+-    void set_pty(pty_type pty){grp0A.pty=(quint8)pty;grp2A.pty=(quint8)pty;grp4A.pty=(quint8)pty;grp5A.pty=(quint8)pty;}
++    void set_pty(pty_type pty){grp0A.pty=(quint8)pty;grp2A.pty=(quint8)pty;grp4A.pty=(quint8)pty;grp5A.pty=(quint8)pty;grp3A.pty=(quint8)pty;grp11A.pty=(quint8)pty;}
+     void set_altfreq1(double freq_mhz){grp0A.set_altfreq1(freq_mhz);}
+     void set_altfreq2(double freq_mhz){grp0A.set_altfreq2(freq_mhz);}
+     void set_stereo(bool set){grp0A.stereo=set;}
+     void set_artificial_head(bool set){grp0A.artificial_head=set;}
+     void set_compressed(bool set){grp0A.compressed=set;}
+     void set_dynamic_pty(bool set){grp0A.dynamic_pty=set;}
+-    void set_tp(bool set){grp0A.tp=set;grp2A.tp=set;grp4A.tp=set;grp5A.tp=set;}
++    void set_tp(bool set){grp0A.tp=set;grp2A.tp=set;grp4A.tp=set;grp5A.tp=set;grp3A.tp=set;grp11A.tp=set;}
+     void set_ta(bool set){grp0A.ta=set;}
+     void set_ms(bool set){grp0A.ms=set;}
+     void set_5a_data(const QByteArray &data){grp5A.loaddata(data);}
+@@ -579,6 +641,11 @@ public:
+              else set_grouppercentages(1,0.0,0.0);
+          }
+     }
++    //RT+ (added by oMPX): enable it, then call set_rtplus_tags() when a new item starts. Group 3A is sent about every 3 s, 11A about once a second.
++    void set_rtplus_enable(bool set){rtplus_enabled=set;if(!set)rtplus_have_tags=false;}
++    bool get_rtplus_enable(){return rtplus_enabled;}
++    void set_rtplus_tags(bool running,int ct1,int start1,int len1,int ct2,int start2,int len2){grp11A.set_tags(running,ct1,start1,len1,ct2,start2,len2);rtplus_have_tags=true;}
++    void clear_rtplus_tags(){rtplus_have_tags=false;}
+     double get_grp0Awantedbandwidthusage(){return grp0Awantedbandwidthusage;}
+     double get_grp2Awantedbandwidthusage(){return grp2Awantedbandwidthusage;}
+     double get_grp5Awantedbandwidthusage(){return grp5Awantedbandwidthusage;}
+@@ -593,12 +660,16 @@ private slots:
+     void wantmoregroups_slot();
+ private:
+ 
+-    typedef enum {SEL_0AGroup,SEL_2AGroup,SEL_5AGroup} selected_group_type;
++    typedef enum {SEL_0AGroup,SEL_2AGroup,SEL_5AGroup,SEL_3AGroup,SEL_11AGroup} selected_group_type;
+ 
+     RDS0AGroup grp0A;
+     RDS2AGroup grp2A;
+     RDS4AGroup grp4A;
+     RDS5AGroup grp5A;
++    RDS3AGroup grp3A;
++    RDS11AGroup grp11A;
++    bool rtplus_enabled,rtplus_have_tags;
++    double grp3Atxsum,grp11Atxsum;
+ 
+     double grp0Atxsum;
+     double grp0Awantedbandwidthusage;

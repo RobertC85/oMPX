@@ -1,0 +1,208 @@
+#!/bin/sh
+### BEGIN INIT INFO
+# Provides:          ompxd
+# Required-Start:    $local_fs $remote_fs $syslog
+# Required-Stop:     $local_fs $remote_fs $syslog
+# Should-Start:      alsa-utils $network
+# Default-Start:     2 3 4 5
+# Default-Stop:      0 1 6
+# Short-Description: oMPX broadcast processor engine and scope bridge
+### END INIT INFO
+#
+# SysV init script for Devuan (no systemd: LSB headers, start-stop-daemon,
+# /lib/lsb/init-functions, update-rc.d).
+#
+# Process tree:
+#   init -> ompxd-run -> ompxd
+#   init -> python3 ompx-scope-bridge
+#
+# The bridge is run separately so it cannot stop or restart the on-air engine.
+# POSIX sh (dash on Devuan): no [[ ]], arrays or $'...'.
+
+NAME=ompxd
+DAEMON=/opt/ompx/bin/ompxd
+RUNNER=/opt/ompx/bin/ompxd-run
+BRIDGE=/opt/ompx/bin/ompx-scope-bridge
+PYTHON=/usr/bin/python3
+CONF=/etc/ompx/ompxd.conf
+PIDFILE=/run/ompx/ompxd-run.pid
+BRIDGE_PIDFILE=/run/ompx/ompx-scope-bridge.pid
+USER=ompx
+GROUP=$(id -gn ompx 2>/dev/null || echo audio)
+RUNDIR=/run/ompx
+LOGDIR=/var/log/ompx
+STOP_TIMEOUT=10
+
+# /etc/default/ompxd may set the scope bridge's options; EXPORT them so the bridge sees them, e.g.
+#   export OMPX_SCOPE_DEVICE=hw:1,0      (capture device carrying the composite; see etc/ompx-scope-bridge.py)
+[ -r /etc/default/ompxd ] && . /etc/default/ompxd
+[ -x "$DAEMON" ] && [ -x "$RUNNER" ] || exit 0
+. /lib/lsb/init-functions
+
+prepare() {
+    install -d -o "$USER" -g "$GROUP" -m 0755 "$RUNDIR"
+    install -d -o "$USER" -g "$GROUP" -m 0755 "$LOGDIR"
+
+    # Audio thread real-time scheduling and locked-memory limits.
+    ulimit -r 95 2>/dev/null || log_warning_msg "$NAME: cannot raise rtprio limit"
+    ulimit -l unlimited 2>/dev/null || log_warning_msg "$NAME: cannot raise memlock limit"
+}
+
+running() {
+    start-stop-daemon --status --pidfile "$PIDFILE"
+}
+
+bridge_running() {
+    start-stop-daemon --status --pidfile "$BRIDGE_PIDFILE"
+}
+
+start_bridge() {
+    # The scope now comes from the engine itself ([web] scope=tap). The bridge is only for [web] scope=bridge, which
+    # needs a free sound-card input: export OMPX_SCOPE_BRIDGE=1 in /etc/default/ompxd to start it.
+    [ "${OMPX_SCOPE_BRIDGE:-0}" = 1 ] || return 0
+
+    [ -x "$BRIDGE" ] || {
+        log_failure_msg "$NAME: scope bridge is missing or not executable: $BRIDGE"
+        return 1
+    }
+
+    [ -x "$PYTHON" ] || {
+        log_failure_msg "$NAME: Python 3 not found: $PYTHON"
+        return 1
+    }
+
+    bridge_running && return 0
+
+    start-stop-daemon --start --quiet --background --make-pidfile \
+        --pidfile "$BRIDGE_PIDFILE" \
+        --chuid "$USER:$GROUP" \
+        --startas "$PYTHON" -- "$BRIDGE" || return 1
+
+    sleep 1
+    bridge_running || {
+        rm -f "$BRIDGE_PIDFILE"
+        log_failure_msg "$NAME: scope bridge failed to start"
+        return 1
+    }
+
+    return 0
+}
+
+stop_bridge() {
+    if [ -r "$BRIDGE_PIDFILE" ]; then
+        start-stop-daemon --stop --quiet \
+            --retry=TERM/5/KILL/2 \
+            --pidfile "$BRIDGE_PIDFILE"
+        rc=$?
+        [ "$rc" -eq 0 ] && rm -f "$BRIDGE_PIDFILE"
+        return "$rc"
+    fi
+
+    return 0
+}
+
+do_start() {
+    if ! "$DAEMON" -c "$CONF" --check-config >/dev/null 2>/tmp/ompxd-config.err; then
+        log_failure_msg "$NAME: invalid config $CONF: $(cat /tmp/ompxd-config.err)"
+        return 2
+    fi
+
+    prepare
+
+    if running; then
+        return 1
+    fi
+
+    start_bridge || return 2
+
+    if ! start-stop-daemon --start --quiet --background --make-pidfile \
+        --pidfile "$PIDFILE" \
+        --chuid "$USER:$GROUP" --nicelevel -5 \
+        --startas "$RUNNER" -- "$CONF"; then
+        stop_bridge >/dev/null 2>&1 || true
+        return 2
+    fi
+
+    sleep 1
+    if ! running; then
+        rm -f "$PIDFILE"
+        stop_bridge >/dev/null 2>&1 || true
+        return 2
+    fi
+
+    return 0
+}
+
+do_stop() {
+    # Stop the engine supervisor first; it stops ompxd before exiting.
+    start-stop-daemon --stop --quiet \
+        --retry=TERM/$((STOP_TIMEOUT + 5))/KILL/5 \
+        --pidfile "$PIDFILE"
+    rc=$?
+
+    [ "$rc" -eq 0 ] && rm -f "$PIDFILE"
+
+    # A manually started or orphaned engine could keep the audio device open.
+    start-stop-daemon --stop --quiet \
+        --retry=TERM/$STOP_TIMEOUT/KILL/5 \
+        --exec "$DAEMON" >/dev/null 2>&1 || true
+
+    # The scope bridge is independent; stop it without affecting the engine.
+    stop_bridge || {
+        [ "$rc" -ne 0 ] || rc=1
+    }
+
+    return "$rc"
+}
+
+case "$1" in
+  start)
+    log_daemon_msg "Starting oMPX engine and scope bridge" "$NAME"
+    do_start
+    case $? in
+      0|1) log_end_msg 0 ;;
+      *) log_end_msg 1; exit 1 ;;
+    esac
+    ;;
+  stop)
+    log_daemon_msg "Stopping oMPX engine and scope bridge" "$NAME"
+    do_stop
+    case $? in
+      0|1) log_end_msg 0 ;;
+      *) log_end_msg 1; exit 1 ;;
+    esac
+    ;;
+  restart|force-reload)
+    log_daemon_msg "Restarting oMPX engine and scope bridge" "$NAME"
+    do_stop
+    do_start
+    case $? in
+      0) log_end_msg 0 ;;
+      *) log_end_msg 1; exit 1 ;;
+    esac
+    ;;
+  reload)
+    # SIGHUP reopens log files. Config changes need a restart.
+    # Send it to ompxd, not the supervisor.
+    start-stop-daemon --stop --signal HUP --quiet --exec "$DAEMON"
+    ;;
+  status)
+    status_of_proc -p "$PIDFILE" "$RUNNER" "$NAME"
+    engine_rc=$?
+
+    if bridge_running; then
+        echo "Scope bridge: running"
+    else
+        echo "Scope bridge: stopped"
+    fi
+
+    [ -r "$RUNDIR/status.json" ] && cat "$RUNDIR/status.json"
+    exit "$engine_rc"
+    ;;
+  *)
+    echo "Usage: /etc/init.d/$NAME {start|stop|restart|reload|status}" >&2
+    exit 3
+    ;;
+esac
+
+exit 0

@@ -1,0 +1,7 @@
+<!DOCTYPE RCC><RCC version="1.0">
+<qresource prefix="/web">
+    <file>index.html</file>
+    <file>kiosk.html</file>
+    <file>scope.js</file>
+</qresource>
+</RCC>
