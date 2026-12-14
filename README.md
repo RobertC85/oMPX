@@ -104,12 +104,6 @@ sh tests/phase5_report.sh                                               # PowerE
 loaded emulated VM `backup_e2e.sh`, `rds_e2e.sh`, `ps_scroll_check.sh` and `decode_rate.sh` can fail on timing: run
 them again before suspecting a change.
 
-## More
-
-- [TECHSPEC.md](../TECHSPEC.md): how it works and why. Read it before changing DSP, threads or the init scripts.
-- [CLAUDE.md](../CLAUDE.md): the rules for changing anything (LF only, real-time path, SysV, file ownership).
-- [docs/history.md](../docs/history.md): what each phase added and every measured result.
-
 ## Scope and FFT (kiosk page and Scope tab)
 
 `/kiosk` and the main page's **Scope** tab show the composite as an oscilloscope and a 0-96 kHz FFT (pilot and RDS marked).
